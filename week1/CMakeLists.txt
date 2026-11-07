@@ -12,12 +12,18 @@ if (EXISTS ${picoVscode})
     include(${picoVscode})
 endif()
 # ====================================================================================
+
+# Defaults to the Pico 2 W. For a plain Pico 2, configure a fresh build
+# directory with -DPICO_BOARD=pico2 instead.
 set(PICO_BOARD pico2_w CACHE STRING "Board type")
 
 # cmake version
 cmake_minimum_required(VERSION 3.13)
 
-# include the sdk.cmake file
+# Use PICO_SDK_PATH if it's set, otherwise the VS Code extension's SDK
+if (NOT PICO_SDK_PATH AND DEFINED ENV{PICO_SDK_PATH})
+    set(PICO_SDK_PATH "$ENV{PICO_SDK_PATH}")
+endif()
 if (NOT PICO_SDK_PATH)
     set(PICO_SDK_PATH "${USERHOME}/.pico-sdk/sdk/${sdkVersion}")
 endif()
@@ -25,10 +31,12 @@ include(${PICO_SDK_PATH}/external/pico_sdk_import.cmake)
 
 # give the project a name (anything you want)
 project(Sesame_Leg C CXX ASM)
+set(CMAKE_C_STANDARD 11)
 
 # initialize the sdk
 pico_sdk_init()
 
+# One-leg test. Keep this target first, it's the one VS Code flashes.
 add_executable(Sesame_Leg)
 
 # must match with executable name and source file names
@@ -43,3 +51,12 @@ pico_enable_stdio_usb(Sesame_Leg 0)
 
 # create map/bin/hex file etc.
 pico_add_extra_outputs(Sesame_Leg)
+
+# Eight-servo bench test
+add_executable(sesame sesame.c)
+target_link_libraries(sesame pico_stdlib hardware_pwm hardware_clocks)
+
+# USB CDC serial through the Pico's USB connector; no UART adapter needed.
+pico_enable_stdio_usb(sesame 1)
+pico_enable_stdio_uart(sesame 0)
+pico_add_extra_outputs(sesame)
