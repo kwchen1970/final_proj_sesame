@@ -5,7 +5,7 @@
  * Proposed wiring -- GP numbers are GPIO numbers, NOT header pin numbers.
  * Diagram ID  Label  Joint shown in supplied schematic   GPIO  Header pin
  *     00       R1    right upper/body joint              GP2      4
- *     01       R2    right lower/body joint              GP3      5
+ *     01       R2    right lower/body joint              GlP3      5
  *     02       L1    left upper/body joint               GP4      6
  *     03       L2    left lower/body joint               GP5      7
  *     04       R4    right lower/outer leg joint         GP6      9
@@ -22,7 +22,9 @@
  *
  * 50 Hz PWM = one pulse every 20 ms. Pulse WIDTH sets servo position.
  * The demo's 1 kHz PWM is not the usual hobby-servo control signal.
- * Default 1000..2000 us limits are provisional: confirm your servo specs.
+ * Default 500..2500 us limits give MG90S-style servos their full ~180
+ * degrees with 90 at 1500 us. Units vary: if one strains or buzzes at an
+ * end, narrow that servo's limits below (e.g. 600..2400).
  * "Degrees" below are nominal electrical commands, not calibrated leg angles.
  * The schematic's mirrored directions require mechanical calibration later.
  * No PWM pulses at boot. A first position command may move a joint suddenly.
@@ -49,14 +51,14 @@ typedef struct {
 
 // Array order is exactly the diagram's 00..07 numbering.
 static servo_t servos[SERVO_COUNT] = {
-    {"R1", 2, 1000, 2000, 0}, // 00: right upper body
-    {"R2", 3, 1000, 2000, 0}, // 01: right lower body
-    {"L1", 4, 1000, 2000, 0}, // 02: left upper body
-    {"L2", 5, 1000, 2000, 0}, // 03: left lower body
-    {"R4", 6, 1000, 2000, 0}, // 04: right lower outer leg
-    {"R3", 7, 1000, 2000, 0}, // 05: right upper outer leg
-    {"L3", 8, 1000, 2000, 0}, // 06: left upper outer leg
-    {"L4", 9, 1000, 2000, 0}, // 07: left lower outer leg
+    {"R1", 2, 500, 2500, 0}, // 00: right upper body
+    {"R2", 3, 500, 2500, 0}, // 01: right lower body
+    {"L1", 4, 500, 2500, 0}, // 02: left upper body
+    {"L2", 5, 500, 2500, 0}, // 03: left lower body
+    {"R4", 6, 500, 2500, 0}, // 04: right lower outer leg
+    {"R3", 7, 500, 2500, 0}, // 05: right upper outer leg
+    {"L3", 8, 500, 2500, 0}, // 06: left upper outer leg
+    {"L4", 9, 500, 2500, 0}, // 07: left lower outer leg
 };
 
 static void set_pulse(servo_t *servo, uint us) {
@@ -89,6 +91,8 @@ static void help(void) {
          "  R1 90       nominal angle 0..180; also L1..L4, R1..R4\n"
          "  00 90       same, using schematic ID 00..07\n"
          "  us R1 1500  pulse width, within that servo's configured limits\n"
+         "  L1 90 L3 45         move several servos together (up to all 8)\n"
+         "  us L1 1500 L3 1600  same, using pulse widths\n"
          "  off R1      stop pulses for one servo\n"
          "  off         stop pulses for all eight servos\n"
          "  status      show wiring, limits and current pulse widths\n"
@@ -105,11 +109,14 @@ static int servo_index(const char *name) {
     return -1;
 }
 
+// Longest command: US plus a name and number for all eight servos.
+#define MAX_ARGS (1 + 2 * SERVO_COUNT)
+
 static void command(char *line) {
-    char *args[4];
+    char *args[MAX_ARGS];
     int count = 0;
     for (char *s = strtok(line, " \t"); s; s = strtok(NULL, " \t")) {
-        if (count == 4) { puts("Too many arguments."); return; }
+        if (count == MAX_ARGS) { puts("Too many arguments."); return; }
         args[count++] = s;
     }
     if (!count) return;
@@ -129,23 +136,50 @@ static void command(char *line) {
         puts("Pulses off.");
         return;
     }
+    // One or more "servo value" pairs, optionally after US.
     bool raw = !strcmp(args[0], "US");
-    if (count != (raw ? 3 : 2)) { puts("Invalid command. Type help."); return; }
-    int index = servo_index(args[raw ? 1 : 0]);
-    if (index < 0) { puts("Unknown servo. Use R1..R4, L1..L4 or 00..07."); return; }
-    char *number = args[raw ? 2 : 1];
-    // Require short, unsigned decimal input before calling strtol.
-    if (strlen(number) > 5 || !*number) { puts("Invalid number."); return; }
-    for (char *s = number; *s; ++s)
-        if (!isdigit((unsigned char)*s)) { puts("Use a whole positive number."); return; }
-    long value = strtol(number, NULL, 10);
-    servo_t *servo = &servos[index];
-    if ((raw && (value < servo->min_us || value > servo->max_us)) ||
-        (!raw && value > 180)) { puts("Outside configured range; no change."); return; }
-    uint us = raw ? (uint)value : servo->min_us +
-        ((uint)value * (servo->max_us - servo->min_us) + 90u) / 180u;
-    set_pulse(servo, us);
-    printf("%s GP%u -> %u us\n", servo->name, servo->gpio, us);
+    int first = raw ? 1 : 0;
+    int pairs = (count - first) / 2;
+    if (pairs < 1 || (count - first) % 2) { puts("Invalid command. Type help."); return; }
+
+    // Check every pair before moving anything, so a typo moves nothing.
+    int index[SERVO_COUNT];
+    uint us[SERVO_COUNT];
+    for (int p = 0; p < pairs; ++p) {
+        char *name = args[first + 2 * p];
+        char *number = args[first + 2 * p + 1];
+        index[p] = servo_index(name);
+        if (index[p] < 0) {
+            printf("Unknown servo %s. Use R1..R4, L1..L4 or 00..07. No change.\n", name);
+            return;
+        }
+        for (int q = 0; q < p; ++q)
+            if (index[q] == index[p]) {
+                printf("%s is listed twice. No change.\n", servos[index[p]].name);
+                return;
+            }
+        // Require short, unsigned decimal input before calling strtol.
+        if (strlen(number) > 5 || !*number) { puts("Invalid number. No change."); return; }
+        for (char *s = number; *s; ++s)
+            if (!isdigit((unsigned char)*s)) {
+                puts("Use a whole positive number. No change.");
+                return;
+            }
+        long value = strtol(number, NULL, 10);
+        servo_t *servo = &servos[index[p]];
+        if ((raw && (value < servo->min_us || value > servo->max_us)) ||
+            (!raw && value > 180)) {
+            printf("%s: outside configured range; no change.\n", servo->name);
+            return;
+        }
+        us[p] = raw ? (uint)value : servo->min_us +
+            ((uint)value * (servo->max_us - servo->min_us) + 90u) / 180u;
+    }
+
+    // All slices share one 20 ms frame, so these land on the same pulse.
+    for (int p = 0; p < pairs; ++p) set_pulse(&servos[index[p]], us[p]);
+    for (int p = 0; p < pairs; ++p)
+        printf("%s GP%u -> %u us\n", servos[index[p]].name, servos[index[p]].gpio, us[p]);
 }
 
 int main(void) {
