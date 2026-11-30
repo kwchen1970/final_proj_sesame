@@ -1,11 +1,11 @@
 /*
- * Sesame eight-servo bench test: Pico 2 now, Pico 2 W later.
+ * Sesame eight-servo manual control and supplied Sesame gait: Pico 2 W + Xbox Bluetooth control.
  * Connect using USB serial (115200 baud, newline or CR line ending).
  *
  * Proposed wiring -- GP numbers are GPIO numbers, NOT header pin numbers.
  * Diagram ID  Label  Joint shown in supplied schematic   GPIO  Header pin
  *     00       R1    right upper/body joint              GP2      4
- *     01       R2    right lower/body joint              GlP3      5
+ *     01       R2    right lower/body joint              GP3      5
  *     02       L1    left upper/body joint               GP4      6
  *     03       L2    left lower/body joint               GP5      7
  *     04       R4    right lower/outer leg joint         GP6      9
@@ -37,6 +37,9 @@
 #include "pico/stdlib.h"
 #include "hardware/clocks.h"
 #include "hardware/pwm.h"
+#include "pico/cyw43_arch.h"
+#include <btstack.h>
+#include <uni.h>
 
 #define SERVO_COUNT 8
 #define FRAME_US 20000u
@@ -61,9 +64,276 @@ static servo_t servos[SERVO_COUNT] = {
     {"L4", 9, 500, 2500, 0}, // 07: left lower outer leg
 };
 
-static void set_pulse(servo_t *servo, uint us) {
+// Stagger first PWM activation, including re-enabling after OFF. This reduces
+// simultaneous commanded movement; it cannot switch or sequence servo power.
+#define SERVO_START_GAP_MS 150u
+static uint pending_pulse[SERVO_COUNT];
+static uint32_t last_servo_start;
+static bool servo_started;
+
+static void write_pulse(servo_t *servo, uint us) {
     servo->pulse_us = us;
     pwm_set_gpio_level(servo->gpio, us);
+}
+
+static void set_pulse(servo_t *servo, uint us) {
+    int index = (int)(servo - servos);
+    if (us && !servo->pulse_us) {
+        pending_pulse[index] = us;
+        return;
+    }
+    pending_pulse[index] = 0;
+    write_pulse(servo, us);
+}
+
+static void servo_startup_update(void) {
+    uint32_t now = (uint32_t)to_ms_since_boot(get_absolute_time());
+    if (servo_started && (uint32_t)(now - last_servo_start) < SERVO_START_GAP_MS)
+        return;
+    for (int i = 0; i < SERVO_COUNT; ++i) {
+        if (!pending_pulse[i]) continue;
+        write_pulse(&servos[i], pending_pulse[i]);
+        pending_pulse[i] = 0;
+        last_servo_start = now;
+        servo_started = true;
+        break; // At most one newly enabled joint per interval.
+    }
+}
+
+// Ported from the user-supplied Sesame movement sequences
+// ("REMASTERED MOVEMENT BY @SAIREOUS", FAST V5).
+// Servo order exactly matches the supplied enum: R1,R2,L1,L2,R4,R3,L3,L4.
+// -1 leaves a servo at its previous target, just like omitted setServoAngle calls.
+#define TICK_MS 20u
+#define SLEW_US 20u  // Gradual stand/lie entry; gait frames use source targets directly.
+static uint frame_delay_ms = 250u; // Source declares frameDelay but omits its value.
+static const int stand_angles[SERVO_COUNT] = {135,45,45,135,0,180,0,180};
+static const int prepare_angles[SERVO_COUNT] = {-1,-1,-1,-1,-1,143,-1,148};
+static const int gait_frames[4][4][SERVO_COUNT] = {
+    { // Forward
+        {170,18,78,106,-1,-1,-1,-1},
+        {-1,-1,-1,-1,42,171,38,176},
+        {102,76,10,164,-1,-1,-1,-1},
+        {-1,-1,-1,-1,14,143,10,148},
+    },
+    { // Backward
+        {102,76,10,164,-1,-1,-1,-1},
+        {-1,-1,-1,-1,42,171,38,176},
+        {170,18,78,106,-1,-1,-1,-1},
+        {-1,-1,-1,-1,14,143,10,148},
+    },
+    { // Left
+        {166,18,12,160,-1,-1,-1,-1},
+        {-1,-1,-1,-1,42,171,38,176},
+        {102,76,78,106,-1,-1,-1,-1},
+        {-1,-1,-1,-1,14,143,10,148},
+    },
+    { // Right
+        {102,76,78,106,-1,-1,-1,-1},
+        {-1,-1,-1,-1,42,171,38,176},
+        {170,18,10,164,-1,-1,-1,-1},
+        {-1,-1,-1,-1,14,143,10,148},
+    },
+};
+
+typedef enum { HOLD, STAND, LIE, FORWARD, BACKWARD, LEFT, RIGHT } motion_t;
+static motion_t motion = HOLD;
+static const char *motion_names[] = {
+    "hold", "stand", "lie", "forward", "backward", "left", "right"
+};
+static uint32_t next_tick, next_frame;
+static int gait_step; // -1: move to stand; 0: prepare; 1..4: repeating frames.
+static uint target[SERVO_COUNT];
+static uni_hid_device_t *controller;
+static bool controller_armed;
+static uint16_t previous_buttons;
+static motion_t stick_motion = HOLD;
+
+static void stop_motion(void) {
+    motion = HOLD;
+    // Disabled joints must not wake up after STOP, disconnect, or manual takeover.
+    memset(pending_pulse, 0, sizeof(pending_pulse));
+}
+
+// Serial commands and B require neutral before the stick can take control again.
+static void controller_release(void) {
+    controller_armed = false;
+    stick_motion = HOLD;
+}
+
+static uint angle_pulse(int index, int angle) {
+    return servos[index].min_us +
+        ((uint)angle * (servos[index].max_us - servos[index].min_us) + 90u) / 180u;
+}
+
+static void apply_frame(const int angles[SERVO_COUNT]) {
+    for (int i = 0; i < SERVO_COUNT; ++i) {
+        if (angles[i] < 0) continue;
+        target[i] = angle_pulse(i, angles[i]);
+        set_pulse(&servos[i], target[i]);
+    }
+}
+
+static void start_motion(motion_t requested) {
+    // A steering change while already walking keeps the phase rhythm.
+    if (motion >= FORWARD && requested >= FORWARD && gait_step >= 0) {
+        motion = requested;
+        printf("Motion: %s\n", motion_names[motion]);
+        return;
+    }
+    motion = requested;
+    gait_step = -1;
+    // No fixed startup pause: start the gait as soon as stand targets are reached.
+    next_frame = (uint32_t)to_ms_since_boot(get_absolute_time());
+    for (int i = 0; i < SERVO_COUNT; ++i)
+        target[i] = angle_pulse(i, motion == LIE ? 90 : stand_angles[i]);
+    printf("Motion: %s (frame %u ms)\n", motion_names[motion], frame_delay_ms);
+    for (int i = 0; i < SERVO_COUNT; ++i)
+        if (!servos[i].pulse_us) {
+            puts("Support body: a disabled servo has no known position.");
+            break;
+        }
+}
+
+// Bluepad32 normalizes stick axes to approximately -512..511.
+// Up is negative Y. A 20% dead zone avoids movement from stick drift.
+#define STICK_DEADZONE 100
+static motion_t joystick_motion(int32_t x, int32_t y) {
+    int32_t ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
+    if (ax <= STICK_DEADZONE && ay <= STICK_DEADZONE) return HOLD;
+    if (ay >= ax) return y < 0 ? FORWARD : BACKWARD;
+    return x < 0 ? LEFT : RIGHT;
+}
+
+static void bluetooth_ready(void) {
+    uni_hid_device_set_allowed_types(UNI_HID_DEVICE_TYPE_GAMEPAD);
+    // Keep stored pairing keys across boots; do not erase them here.
+    uni_bt_start_scanning_and_autoconnect_unsafe();
+    puts("Bluetooth ready. Turn on Xbox controller and hold its Pair button.");
+}
+
+static uni_error_t controller_ready(uni_hid_device_t *d) {
+    if (controller || uni_hid_device_is_virtual_device(d) ||
+        d->controller_type != CONTROLLER_TYPE_XBoxOneController)
+        return UNI_ERROR_INVALID_CONTROLLER;
+    controller = d;
+    previous_buttons = 0;
+    controller_release();
+    // A connection must not resume an old serial or walking command.
+    stop_motion();
+    cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, 1);
+    puts("Xbox connected. Center the left stick, then push it to walk.");
+    return UNI_ERROR_SUCCESS;
+}
+
+static void controller_disconnected(uni_hid_device_t *d) {
+    if (d != controller) return;
+    controller = NULL;
+    previous_buttons = 0;
+    controller_release();
+    stop_motion();
+    cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, 0);
+    puts("Xbox disconnected; motion stopped. Scanning for reconnect.");
+    uni_bt_start_scanning_and_autoconnect_unsafe();
+}
+
+static void controller_data(uni_hid_device_t *d, uni_controller_t *ctl) {
+    if (d != controller || ctl->klass != UNI_CONTROLLER_CLASS_GAMEPAD) return;
+    const uni_gamepad_t *gp = &ctl->gamepad;
+    bool x_pressed = (gp->buttons & BUTTON_X) && !(previous_buttons & BUTTON_X);
+    previous_buttons = gp->buttons;
+    motion_t requested = joystick_motion(gp->axis_x, gp->axis_y);
+    if (gp->buttons & BUTTON_B) {
+        if (motion != HOLD) puts("Xbox B: stopped. Center stick to resume.");
+        stop_motion();
+        controller_release();
+        return;
+    }
+    if (!controller_armed) {
+        if (requested == HOLD) controller_armed = true;
+        return;
+    }
+    if (x_pressed) {
+        // One toggle per press. A centered stick must not cancel the lie pose.
+        start_motion(motion == LIE ? STAND : LIE);
+        stick_motion = HOLD;
+        // If X interrupted walking, require neutral before walking again.
+        controller_armed = requested == HOLD;
+        return;
+    }
+    if (gp->buttons & BUTTON_X) return;
+    // Ignore duplicate reports: they must not restart the stand transition.
+    if (requested == stick_motion) return;
+    stick_motion = requested;
+    if (requested == HOLD) {
+        start_motion(STAND);
+        puts("Stick centered; returning to stand.");
+    } else start_motion(requested);
+}
+
+static void bluetooth_init(int argc, const char **argv) {
+    (void)argc;
+    (void)argv;
+}
+
+static void controller_connected(uni_hid_device_t *d) {
+    (void)d; // Wait for controller_ready before accepting input.
+}
+
+static void controller_event(uni_platform_oob_event_t event, void *data) {
+    if (event == UNI_PLATFORM_OOB_GAMEPAD_SYSTEM_BUTTON && data == controller) {
+        stop_motion();
+        controller_release();
+        puts("Xbox button: stopped. Center stick to resume.");
+    }
+}
+
+static struct uni_platform xbox_platform = {
+    .name = "Sesame Xbox",
+    .init = bluetooth_init,
+    .on_init_complete = bluetooth_ready,
+    .on_device_connected = controller_connected,
+    .on_device_ready = controller_ready,
+    .on_device_disconnected = controller_disconnected,
+    .on_controller_data = controller_data,
+    .on_oob_event = controller_event,
+};
+
+static void motion_update(void) {
+    uint32_t now = (uint32_t)to_ms_since_boot(get_absolute_time());
+    if ((int32_t)(now - next_tick) < 0) return;
+    next_tick = now + TICK_MS;
+    if (motion == HOLD) return;
+
+    if (motion >= FORWARD && gait_step >= 0) {
+        if ((int32_t)(now - next_frame) < 0) return;
+        if (gait_step == 0) {
+            apply_frame(prepare_angles);
+            gait_step = 1;
+        } else {
+            apply_frame(gait_frames[motion - FORWARD][gait_step - 1]);
+            gait_step = gait_step == 4 ? 1 : gait_step + 1;
+        }
+        // Advance once per deadline; never skip a support exchange to catch up.
+        next_frame = now + frame_delay_ms;
+        return;
+    }
+
+    bool settled = true;
+    for (int i = 0; i < SERVO_COUNT; ++i) {
+        uint current = servos[i].pulse_us, wanted = target[i];
+        // Pulses-off does not reveal the physical shaft position.
+        if (current && wanted > current && wanted - current > SLEW_US)
+            wanted = current + SLEW_US;
+        else if (current && current > wanted && current - wanted > SLEW_US)
+            wanted = current - SLEW_US;
+        set_pulse(&servos[i], wanted);
+        if (servos[i].pulse_us != target[i]) settled = false;
+    }
+    if (motion >= FORWARD && settled && (int32_t)(now - next_frame) >= 0) {
+        gait_step = 0;
+        next_frame = now; // Preparation on the next tick, then source phase order.
+    }
 }
 
 static void init_servos(void) {
@@ -88,6 +358,12 @@ static void init_servos(void) {
 
 static void help(void) {
     puts("Commands (press Enter):\n"
+         "  forward / backward / left / right  continuous Sesame sequence\n"
+         "  pair        forget Bluetooth bonds and scan again\n"
+         "  frame 250   phase delay in ms (80..2000); smaller is faster\n"
+         "  stop        freeze current commanded pose, keep holding torque\n"
+         "  stand       move gradually to supplied standing pose\n"
+         "  lie         move gradually to legs-out pose\n"
          "  R1 90       nominal angle 0..180; also L1..L4, R1..R4\n"
          "  00 90       same, using schematic ID 00..07\n"
          "  us R1 1500  pulse width, within that servo's configured limits\n"
@@ -97,7 +373,11 @@ static void help(void) {
          "  off         stop pulses for all eight servos\n"
          "  status      show wiring, limits and current pulse widths\n"
          "  help        show commands\n"
-         "Starts with pulses OFF. Test one supported joint at a time.");
+         "Xbox left stick: up/down/left/right. Center returns to stand.\n"
+         "Xbox X: toggle lie/stand. Moving stick stands up, then walks.\n"
+         "Xbox B: freeze current pose immediately.\n"
+         "Starts with pulses OFF; enables one joint every 150 ms.\n"
+         "Test one supported joint at a time.");
 }
 
 static int servo_index(const char *name) {
@@ -120,17 +400,57 @@ static void command(char *line) {
         args[count++] = s;
     }
     if (!count) return;
+    if (count == 2 && !strcmp(args[0], "FRAME")) {
+        char *end;
+        long ms = strtol(args[1], &end, 10);
+        if (!*args[1] || *end || ms < 80 || ms > 2000) {
+            puts("Use frame 80..2000 (milliseconds). No change.");
+            return;
+        }
+        frame_delay_ms = (uint)ms;
+        printf("Phase delay: %u ms (takes effect at next phase).\n", frame_delay_ms);
+        return;
+    }
+    if (count == 1 && !strcmp(args[0], "PAIR")) {
+        stop_motion();
+        controller_release();
+        if (controller) uni_hid_device_disconnect(controller);
+        uni_bt_del_keys_unsafe();
+        uni_bt_start_scanning_and_autoconnect_unsafe();
+        puts("Pairing reset. Hold the Xbox controller's Pair button.");
+        return;
+    }
     if (count == 1 && !strcmp(args[0], "HELP")) { help(); return; }
+    if (count == 1) {
+        if (!strcmp(args[0], "STOP")) {
+            controller_release();
+            stop_motion();
+            puts("Stopped; holding current commanded pose.");
+            return;
+        }
+        const char *names[] = {"STAND", "LIE", "FORWARD", "BACKWARD", "LEFT", "RIGHT"};
+        for (int m = 0; m < 6; ++m)
+            if (!strcmp(args[0], names[m])) {
+                controller_release();
+                start_motion((motion_t)(STAND + m));
+                return;
+            }
+    }
     if (count == 1 && !strcmp(args[0], "STATUS")) {
+        printf("Xbox: %s, stick: %s\n", controller ? "connected" : "not connected",
+               controller_armed ? "ready" : "center to enable");
+        printf("Motion: %s, phase delay: %u ms\n", motion_names[motion], frame_delay_ms);
         for (int i = 0; i < SERVO_COUNT; ++i)
-            printf("%02d %s GP%u: %u us (0=off), limits %u..%u us\n",
-                   i, servos[i].name, servos[i].gpio, servos[i].pulse_us,
+            printf("%02d %s GP%u: %u us (0=off), queued %u us, limits %u..%u us\n",
+                   i, servos[i].name, servos[i].gpio, servos[i].pulse_us, pending_pulse[i],
                    servos[i].min_us, servos[i].max_us);
         return;
     }
     if (!strcmp(args[0], "OFF") && count <= 2) {
         int index = count == 2 ? servo_index(args[1]) : -1;
         if (count == 2 && index < 0) { puts("Unknown servo."); return; }
+        controller_release();
+        stop_motion(); // Any valid OFF cancels automatic motion.
         for (int i = 0; i < SERVO_COUNT; ++i)
             if (count == 1 || i == index) set_pulse(&servos[i], 0);
         puts("Pulses off.");
@@ -167,7 +487,7 @@ static void command(char *line) {
             }
         long value = strtol(number, NULL, 10);
         servo_t *servo = &servos[index[p]];
-        if ((raw && (value < servo->min_us || value > servo->max_us)) ||
+        if ((raw && ((uint)value < servo->min_us || (uint)value > servo->max_us)) ||
             (!raw && value > 180)) {
             printf("%s: outside configured range; no change.\n", servo->name);
             return;
@@ -176,23 +496,22 @@ static void command(char *line) {
             ((uint)value * (servo->max_us - servo->min_us) + 90u) / 180u;
     }
 
-    // All slices share one 20 ms frame, so these land on the same pulse.
+    // A valid manual command takes control from the automatic gait.
+    controller_release();
+    stop_motion();
     for (int p = 0; p < pairs; ++p) set_pulse(&servos[index[p]], us[p]);
     for (int p = 0; p < pairs; ++p)
         printf("%s GP%u -> %u us\n", servos[index[p]].name, servos[index[p]].gpio, us[p]);
 }
 
-int main(void) {
-    stdio_init_all();
-    init_servos();
-    // Hardware keeps generating pulses while the CPU reads USB commands.
-    char line[80];
-    size_t used = 0;
-    bool overflow = false;
-    bool previous_cr = false;
-    while (true) {
-        int c = getchar_timeout_us(10000);
-        if (c == PICO_ERROR_TIMEOUT) continue;
+static void serial_poll(void) {
+    static char line[80];
+    static size_t used;
+    static bool overflow, previous_cr;
+    // Bound serial work and never wait for input on the Bluetooth run loop.
+    for (int budget = 0; budget < 32; ++budget) {
+        int c = getchar_timeout_us(0);
+        if (c == PICO_ERROR_TIMEOUT) break;
         if (c == '\r' || c == '\n') {
             if (c == '\n' && previous_cr) { previous_cr = false; continue; }
             previous_cr = c == '\r';
@@ -217,4 +536,33 @@ int main(void) {
             }
         }
     }
+}
+
+// Bluetooth callbacks, gait updates, and serial input all run on the same core.
+// No locks or blocking walking loops are needed.
+static btstack_timer_source_t app_timer;
+static void app_tick(btstack_timer_source_t *timer) {
+    serial_poll();
+    motion_update();
+    servo_startup_update();
+    btstack_run_loop_set_timer(timer, 5);
+    btstack_run_loop_add_timer(timer);
+}
+
+int main(void) {
+    stdio_init_all();
+    init_servos(); // No pulses until the user requests movement.
+    if (cyw43_arch_init()) {
+        puts("Bluetooth radio initialization failed; reboot the Pico 2 W.");
+        return 1;
+    }
+    cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, 0);
+    puts("Sesame Pico 2 W: Xbox left-stick control. Type help for serial commands.");
+    uni_platform_set_custom(&xbox_platform);
+    uni_init(0, NULL);
+    btstack_run_loop_set_timer_handler(&app_timer, app_tick);
+    btstack_run_loop_set_timer(&app_timer, 5);
+    btstack_run_loop_add_timer(&app_timer);
+    btstack_run_loop_execute();
+    return 0;
 }

@@ -1,0 +1,5 @@
+build
+!.vscode/*
+
+build-pico2w/
+vendor/
