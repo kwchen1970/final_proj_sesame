@@ -40,6 +40,7 @@
 #include "pico/cyw43_arch.h"
 #include <btstack.h>
 #include <uni.h>
+#include "oled_face.h"
 
 #define SERVO_COUNT 8
 #define FRAME_US 20000u
@@ -136,11 +137,47 @@ static const int gait_frames[4][4][SERVO_COUNT] = {
     },
 };
 
-typedef enum { HOLD, STAND, LIE, FORWARD, BACKWARD, LEFT, RIGHT } motion_t;
-static motion_t motion = HOLD;
-static const char *motion_names[] = {
-    "hold", "stand", "lie", "forward", "backward", "left", "right"
+// Dance angles ported from Sesame runDancePose().
+// Servo order: R1, R2, L1, L2, R4, R3, L3, L4
+
+#define DANCE_FRAME_MS 300u
+#define DANCE_CYCLES 5
+
+static const int dance_start_angles[SERVO_COUNT] = {
+    90, 90, 90, 90, 160, 160, 10, 10
 };
+
+static const int dance_frames[2][SERVO_COUNT] = {
+    {90, 90, 90, 90, 115, 115, 10, 10},
+    {90, 90, 90, 90, 160, 160, 65, 65}
+};
+
+static int dance_step;
+
+typedef enum {
+    HOLD,
+    STAND,
+    LIE,
+    DANCE,
+    FORWARD,
+    BACKWARD,
+    LEFT,
+    RIGHT
+} motion_t;
+
+static motion_t motion = HOLD;
+
+static const char *motion_names[] = {
+    "hold",
+    "stand",
+    "lie",
+    "dance",
+    "forward",
+    "backward",
+    "left",
+    "right"
+};
+
 static uint32_t next_tick, next_frame;
 static int gait_step; // -1: move to stand; 0: prepare; 1..4: repeating frames.
 static uint target[SERVO_COUNT];
@@ -181,13 +218,36 @@ static void start_motion(motion_t requested) {
         printf("Motion: %s\n", motion_names[motion]);
         return;
     }
+
     motion = requested;
     gait_step = -1;
-    // No fixed startup pause: start the gait as soon as stand targets are reached.
+
     next_frame = (uint32_t)to_ms_since_boot(get_absolute_time());
-    for (int i = 0; i < SERVO_COUNT; ++i)
-        target[i] = angle_pulse(i, motion == LIE ? 90 : stand_angles[i]);
-    printf("Motion: %s (frame %u ms)\n", motion_names[motion], frame_delay_ms);
+
+
+
+    dance_step = -1;
+
+    for (int i = 0; i < SERVO_COUNT; ++i) {
+        int angle;
+
+        if (motion == LIE) {
+            angle = 90;
+        }
+        else if (motion == DANCE) {
+            angle = dance_start_angles[i];
+        }
+        else {
+            angle = stand_angles[i];
+        }
+
+        target[i] = angle_pulse(i, angle);
+    }
+
+
+    printf("Motion: %s (frame %u ms)\n",
+           motion_names[motion], frame_delay_ms);
+
     for (int i = 0; i < SERVO_COUNT; ++i)
         if (!servos[i].pulse_us) {
             puts("Support body: a disabled servo has no known position.");
@@ -237,40 +297,105 @@ static void controller_disconnected(uni_hid_device_t *d) {
     uni_bt_start_scanning_and_autoconnect_unsafe();
 }
 
-static void controller_data(uni_hid_device_t *d, uni_controller_t *ctl) {
-    if (d != controller || ctl->klass != UNI_CONTROLLER_CLASS_GAMEPAD) return;
+static void controller_data(uni_hid_device_t *d,
+                            uni_controller_t *ctl) {
+
+    if (d != controller ||
+        ctl->klass != UNI_CONTROLLER_CLASS_GAMEPAD)
+        return;
+
     const uni_gamepad_t *gp = &ctl->gamepad;
-    bool x_pressed = (gp->buttons & BUTTON_X) && !(previous_buttons & BUTTON_X);
+
+    bool x_pressed = (gp->buttons & BUTTON_X) &&
+                     !(previous_buttons & BUTTON_X);
+
+    // ################## BEGIN AI-GENERATED CODE ##################
+
+    bool y_pressed = (gp->buttons & BUTTON_Y) &&
+                     !(previous_buttons & BUTTON_Y);
+
+    bool a_pressed = (gp->buttons & BUTTON_A) &&
+                     !(previous_buttons & BUTTON_A);
+
+    // ################## END AI-GENERATED CODE ##################
+
     previous_buttons = gp->buttons;
-    motion_t requested = joystick_motion(gp->axis_x, gp->axis_y);
+
+    motion_t requested = joystick_motion(
+        gp->axis_x, gp->axis_y
+    );
+
+    // B always has priority.
     if (gp->buttons & BUTTON_B) {
-        if (motion != HOLD) puts("Xbox B: stopped. Center stick to resume.");
+        if (motion != HOLD)
+            puts("Xbox B: stopped. Center stick to resume.");
+
         stop_motion();
         controller_release();
         return;
     }
+
     if (!controller_armed) {
-        if (requested == HOLD) controller_armed = true;
+        if (requested == HOLD)
+            controller_armed = true;
+
         return;
     }
-    if (x_pressed) {
-        // One toggle per press. A centered stick must not cancel the lie pose.
-        start_motion(motion == LIE ? STAND : LIE);
+
+    // ################## BEGIN AI-GENERATED CODE ##################
+
+    // Y: start dancing or return to stand.
+    if (y_pressed) {
+        start_motion(motion == DANCE ? STAND : DANCE);
+
         stick_motion = HOLD;
-        // If X interrupted walking, require neutral before walking again.
         controller_armed = requested == HOLD;
+
         return;
     }
-    if (gp->buttons & BUTTON_X) return;
-    // Ignore duplicate reports: they must not restart the stand transition.
-    if (requested == stick_motion) return;
+
+    // A: return to standing.
+    if (a_pressed) {
+        start_motion(STAND);
+
+        stick_motion = HOLD;
+        controller_armed = requested == HOLD;
+
+        return;
+    }
+
+    // ################## END AI-GENERATED CODE ##################
+
+    // X: toggle between lying down and standing.
+    if (x_pressed) {
+        start_motion(motion == LIE ? STAND : LIE);
+
+        stick_motion = HOLD;
+        controller_armed = requested == HOLD;
+
+        return;
+    }
+
+    // ################## BEGIN AI-GENERATED CODE ##################
+
+    if (gp->buttons & (BUTTON_X | BUTTON_Y | BUTTON_A))
+        return;
+
+    // ################## END AI-GENERATED CODE ##################
+
+    if (requested == stick_motion)
+        return;
+
     stick_motion = requested;
+
     if (requested == HOLD) {
         start_motion(STAND);
         puts("Stick centered; returning to stand.");
-    } else start_motion(requested);
+    }
+    else {
+        start_motion(requested);
+    }
 }
-
 static void bluetooth_init(int argc, const char **argv) {
     (void)argc;
     (void)argv;
@@ -305,6 +430,30 @@ static void motion_update(void) {
     next_tick = now + TICK_MS;
     if (motion == HOLD) return;
 
+    if (motion == DANCE && dance_step >= 0) {
+
+        // Wait until the next dance frame is due.
+        if ((int32_t)(now - next_frame) < 0)
+            return;
+
+        // Five cycles, two frames per cycle.
+        if (dance_step >= DANCE_CYCLES * 2) {
+            start_motion(STAND);
+            puts("Dance complete!");
+            return;
+        }
+
+        // Alternate between dance frame 0 and frame 1.
+        apply_frame(dance_frames[dance_step % 2]);
+
+        dance_step++;
+
+        next_frame = now + DANCE_FRAME_MS;
+
+        return;
+    }
+
+
     if (motion >= FORWARD && gait_step >= 0) {
         if ((int32_t)(now - next_frame) < 0) return;
         if (gait_step == 0) {
@@ -329,6 +478,12 @@ static void motion_update(void) {
             wanted = current - SLEW_US;
         set_pulse(&servos[i], wanted);
         if (servos[i].pulse_us != target[i]) settled = false;
+    }
+
+    if (motion == DANCE && settled && dance_step == -1) {
+        dance_step = 0;
+        next_frame = now + DANCE_FRAME_MS;
+        return;
     }
     if (motion >= FORWARD && settled && (int32_t)(now - next_frame) >= 0) {
         gait_step = 0;
@@ -428,8 +583,13 @@ static void command(char *line) {
             puts("Stopped; holding current commanded pose.");
             return;
         }
-        const char *names[] = {"STAND", "LIE", "FORWARD", "BACKWARD", "LEFT", "RIGHT"};
-        for (int m = 0; m < 6; ++m)
+
+        const char *names[] = {
+            "STAND", "LIE", "DANCE", "FORWARD",
+            "BACKWARD", "LEFT", "RIGHT"
+        };
+
+        for (int m = 0; m < 7; ++m)
             if (!strcmp(args[0], names[m])) {
                 controller_release();
                 start_motion((motion_t)(STAND + m));
@@ -537,7 +697,36 @@ static void serial_poll(void) {
         }
     }
 }
+static void update_robot_face(void) {
 
+    // ################## BEGIN AI-GENERATED CODE ##################
+
+    if (motion == DANCE) {
+        oled_face_set(FACE_DANCE);
+    }
+
+    else
+
+    // ################## END AI-GENERATED CODE ##################
+
+    if (motion == LIE) {
+        oled_face_set(FACE_SLEEP);
+    }
+
+    else if (motion >= FORWARD) {
+        oled_face_set(FACE_WALK);
+    }
+
+    else if (controller == NULL) {
+        oled_face_set(FACE_SAD);
+    }
+
+    else {
+        oled_face_set(FACE_IDLE);
+    }
+
+    oled_face_update();
+}
 // Bluetooth callbacks, gait updates, and serial input all run on the same core.
 // No locks or blocking walking loops are needed.
 static btstack_timer_source_t app_timer;
@@ -545,6 +734,7 @@ static void app_tick(btstack_timer_source_t *timer) {
     serial_poll();
     motion_update();
     servo_startup_update();
+    update_robot_face();
     btstack_run_loop_set_timer(timer, 5);
     btstack_run_loop_add_timer(timer);
 }
@@ -552,6 +742,7 @@ static void app_tick(btstack_timer_source_t *timer) {
 int main(void) {
     stdio_init_all();
     init_servos(); // No pulses until the user requests movement.
+    oled_face_init();
     if (cyw43_arch_init()) {
         puts("Bluetooth radio initialization failed; reboot the Pico 2 W.");
         return 1;

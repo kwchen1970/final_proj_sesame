@@ -15,6 +15,11 @@ STUBS = r"""
 typedef unsigned int uint;
 static uint32_t fake_ms;
 static unsigned scans, erased_keys;
+#include "oled_face.h"
+static face_t displayed_face;
+void oled_face_init(void) {}
+void oled_face_set(face_t f) { displayed_face=f; }
+void oled_face_update(void) {}
 #define PICO_ERROR_TIMEOUT (-1)
 #define GPIO_FUNC_PWM 1
 #define CYW43_WL_GPIO_LED_PIN 0
@@ -42,7 +47,7 @@ static void btstack_run_loop_add_timer(btstack_timer_source_t *t) { (void)t; }
 static void btstack_run_loop_set_timer_handler(btstack_timer_source_t *t, void (*f)(btstack_timer_source_t*)) { (void)t; (void)f; }
 static void btstack_run_loop_execute(void) {}
 enum { CONTROLLER_TYPE_XBoxOneController=32, UNI_CONTROLLER_CLASS_GAMEPAD=1,
-       UNI_HID_DEVICE_TYPE_GAMEPAD=1, BUTTON_B=2, BUTTON_X=4 };
+       UNI_HID_DEVICE_TYPE_GAMEPAD=1, BUTTON_A=1, BUTTON_B=2, BUTTON_X=4, BUTTON_Y=8 };
 typedef enum { UNI_ERROR_SUCCESS, UNI_ERROR_INVALID_CONTROLLER } uni_error_t;
 typedef enum { UNI_PLATFORM_OOB_GAMEPAD_SYSTEM_BUTTON, UNI_PLATFORM_OOB_BLUETOOTH_ENABLED } uni_platform_oob_event_t;
 typedef struct { int controller_type; bool virtual_device; } uni_hid_device_t;
@@ -179,11 +184,31 @@ int main(void) {
  tick(11020);tick(11040);assert(gait_step==1);
  tick(11300);assert(gait_step==2); // First stride, no multi-second pause.
  send("PAIR");assert(motion==HOLD && erased_keys==1);
+ // Dance button toggles once; dance frames finish and return to stand.
+ report(0,0,0);report(0,0,BUTTON_Y);assert(motion==DANCE);
+ report(0,0,BUTTON_Y);assert(motion==DANCE);
+ update_robot_face();assert(displayed_face==FACE_DANCE);
+ for(uint32_t t=12000;t<=14500 && dance_step<0;t+=20)tick(t);
+ assert(dance_step==0);
+ for(int f=0;f<DANCE_CYCLES*2;++f){
+  tick(next_frame);
+  assert(motion==DANCE && dance_step==f+1);
+  for(int i=0;i<8;++i)assert(servos[i].pulse_us==angle_pulse(i,dance_frames[f%2][i]));
+ }
+ tick(next_frame);assert(motion==STAND);
+ update_robot_face();assert(displayed_face==FACE_IDLE);
+ report(0,0,0);report(0,0,BUTTON_Y);assert(motion==DANCE);
+ report(0,0,0);report(0,0,BUTTON_Y);assert(motion==STAND);
+ report(0,0,0);report(0,0,BUTTON_Y);report(0,0,0);report(500,0,0);
+ assert(motion==RIGHT);update_robot_face();assert(displayed_face==FACE_WALK);
+ report(0,0,BUTTON_B);assert(motion==HOLD);
+ send("DANCE");assert(motion==DANCE);send("STOP");assert(motion==HOLD);
  puts("PASS: staggered activation and cancellation, joystick mapping, neutral arming, gait phases, steering, center-to-stand, X toggle, wake-and-walk, stop, disconnect, serial override and pairing");
 }
 """
 with tempfile.TemporaryDirectory(prefix="sesame-controller-tests-") as directory:
     root = Path(directory)
+    (root / "oled_face.h").write_text((SOURCE.parent / "oled_face.h").read_text())
     (root / "stubs.h").write_text(STUBS)
     for name in ["pico/stdlib.h", "pico/cyw43_arch.h", "hardware/clocks.h",
                  "hardware/pwm.h", "btstack.h", "uni.h"]:

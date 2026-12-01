@@ -56,11 +56,15 @@ set(BTSTACK_ROOT "${PICO_SDK_PATH}/lib/btstack")
 include_directories("${CMAKE_CURRENT_LIST_DIR}" "${BTSTACK_ROOT}/src")
 add_subdirectory("${BLUEPAD32_ROOT}/src/components/bluepad32" libbluepad32)
 
-add_executable(sesame sesame.c)
+add_executable(sesame
+    sesame.c
+    oled_face.c
+)
 target_link_libraries(sesame PRIVATE
     pico_stdlib hardware_pwm hardware_clocks
     pico_cyw43_arch_none pico_btstack_classic pico_btstack_ble
     pico_btstack_cyw43 bluepad32
+    hardware_i2c
 )
 target_compile_options(sesame PRIVATE -Wall -Wextra)
 # USB logging must not stall the Bluetooth event loop when the monitor closes.
