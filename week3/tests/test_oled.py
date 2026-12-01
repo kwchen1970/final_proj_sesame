@@ -25,25 +25,35 @@ static int i2c_write_timeout_us(int p,int a,const uint8_t*b,size_t n,bool s,int 
  test='''#include <assert.h>
 #include <stdio.h>
 #include "SOURCE"
-static void frame(uint32_t t){now=t;for(int i=0;i<8;++i)oled_face_update();}
+static void render(uint32_t t){now=t;for(int i=0;i<8;++i)oled_face_update();}
 int main(void){
- oled_face_init();oled_face_set(FACE_IDLE);frame(0);
- uint8_t opened[1024];memcpy(opened,buffer,1024);
- frame(2320);assert(eye_height==1 && memcmp(opened,buffer,1024));
- frame(2600);assert(eye_height==15);
- frame(3800);assert(look_x==3 && mouth_open);
- oled_face_set(FACE_IDLE);assert(animation_started==0);
- frame(7520);assert(eye_height==1);
- frame(8000);assert(eye_height==1); // second blink in alternate cycle
- oled_face_set(FACE_WALK);frame(8160);assert(face_bob==-2);
- oled_face_set(FACE_SLEEP);frame(9000);assert(eye_height==15);
- oled_face_set(FACE_DANCE);frame(9200);assert(dance_offset==-4);
- uint8_t dance[1024];memcpy(dance,buffer,1024);
- frame(9400);assert(dance_offset==4 && memcmp(dance,buffer,1024));
- frame(11320);assert(eye_height==1); // Dance blink is rendered as closed eyes.
- oled_face_set(FACE_DANCE);assert(animation_started==9000);
- unsigned before=writes;now+=80;oled_face_update();assert(writes-before==2);
- puts("PASS: visible blink, double blink, glance, mouth, bounce, stable state and one-page updates");
+ oled_face_init();oled_face_set(FACE_IDLE);render(0);
+ assert(frame==0 && !memcmp(buffer,anya_idle_frames[0],1024));
+ render(2999);assert(frame==0);
+ render(3000);assert(frame==1 && !memcmp(buffer,anya_idle_frames[1],1024));
+ assert(memcmp(anya_idle_frames[0],anya_idle_frames[1],1024));
+ oled_face_set(FACE_IDLE);render(3159);assert(frame==1);
+ render(3160);assert(frame==0);
+ const face_t faces[]={FACE_WALK,FACE_SLEEP,FACE_DANCE,FACE_SAD,FACE_EXCITED,FACE_DAB};
+ for(unsigned f=0;f<sizeof(faces)/sizeof(faces[0]);++f){
+  oled_face_set(faces[f]);render(now+1);assert(frame==0);
+  uint8_t count;uint32_t duration;bitmap(&count,&duration);
+  for(unsigned i=0;i<count*2u;++i){
+   uint8_t expected=(frame+1)%count;
+   render(deadline);assert(frame==expected);
+   const uint8_t *src=bitmap(&count,&duration);assert(!memcmp(buffer,src,1024));
+  }
+ }
+ // Switching expressions during a transfer must not mix framebuffers.
+ oled_face_set(FACE_IDLE);now+=1;oled_face_update();assert(page==1);
+ uint8_t snapshot[1024];memcpy(snapshot,buffer,1024);
+ oled_face_set(FACE_DAB);
+ for(int i=0;i<7;++i)oled_face_update();
+ assert(page==8 && !memcmp(snapshot,buffer,1024));
+ oled_face_update();assert(page==1 && !memcmp(buffer,anya_dab_frames[0],1024));
+ unsigned before=writes;oled_face_update();assert(writes-before==2);
+ puts("PASS: idle blink, all bitmap loops, dab timing, state transitions and one-page updates");
+
 }
 '''.replace('SOURCE',str(source))
  (p/'test.c').write_text(test)

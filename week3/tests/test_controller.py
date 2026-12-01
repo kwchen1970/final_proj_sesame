@@ -47,7 +47,7 @@ static void btstack_run_loop_add_timer(btstack_timer_source_t *t) { (void)t; }
 static void btstack_run_loop_set_timer_handler(btstack_timer_source_t *t, void (*f)(btstack_timer_source_t*)) { (void)t; (void)f; }
 static void btstack_run_loop_execute(void) {}
 enum { CONTROLLER_TYPE_XBoxOneController=32, UNI_CONTROLLER_CLASS_GAMEPAD=1,
-       UNI_HID_DEVICE_TYPE_GAMEPAD=1, BUTTON_A=1, BUTTON_B=2, BUTTON_X=4, BUTTON_Y=8 };
+       UNI_HID_DEVICE_TYPE_GAMEPAD=1, BUTTON_A=1, BUTTON_B=2, BUTTON_X=4, BUTTON_Y=8, BUTTON_SHOULDER_R=128 };
 typedef enum { UNI_ERROR_SUCCESS, UNI_ERROR_INVALID_CONTROLLER } uni_error_t;
 typedef enum { UNI_PLATFORM_OOB_GAMEPAD_SYSTEM_BUTTON, UNI_PLATFORM_OOB_BLUETOOTH_ENABLED } uni_platform_oob_event_t;
 typedef struct { int controller_type; bool virtual_device; } uni_hid_device_t;
@@ -203,6 +203,16 @@ int main(void) {
  assert(motion==RIGHT);update_robot_face();assert(displayed_face==FACE_WALK);
  report(0,0,BUTTON_B);assert(motion==HOLD);
  send("DANCE");assert(motion==DANCE);send("STOP");assert(motion==HOLD);
+ // RB toggles only the OLED dab while stationary; movement cancels it.
+ report(0,0,0);send("STAND");report(0,0,0);
+ report(0,0,BUTTON_SHOULDER_R);assert(dab_active && motion==STAND);
+ update_robot_face();assert(displayed_face==FACE_DAB);
+ report(0,0,BUTTON_SHOULDER_R);assert(dab_active);
+ report(0,0,0);report(0,0,BUTTON_SHOULDER_R);assert(!dab_active);
+ report(0,0,0);report(0,0,BUTTON_SHOULDER_R);assert(dab_active);
+ report(500,0,0);assert(motion==RIGHT && !dab_active);
+ report(500,0,BUTTON_SHOULDER_R);assert(!dab_active);
+ report(0,0,BUTTON_B);assert(motion==HOLD && !dab_active);
  puts("PASS: staggered activation and cancellation, joystick mapping, neutral arming, gait phases, steering, center-to-stand, X toggle, wake-and-walk, stop, disconnect, serial override and pairing");
 }
 """

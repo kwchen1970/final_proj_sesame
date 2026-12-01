@@ -185,10 +185,12 @@ static uni_hid_device_t *controller;
 static bool controller_armed;
 static uint16_t previous_buttons;
 static motion_t stick_motion = HOLD;
+static bool dab_active = false;
 
 static void stop_motion(void) {
     motion = HOLD;
     // Disabled joints must not wake up after STOP, disconnect, or manual takeover.
+    dab_active = false;
     memset(pending_pulse, 0, sizeof(pending_pulse));
 }
 
@@ -213,6 +215,7 @@ static void apply_frame(const int angles[SERVO_COUNT]) {
 
 static void start_motion(motion_t requested) {
     // A steering change while already walking keeps the phase rhythm.
+    dab_active = false;
     if (motion >= FORWARD && requested >= FORWARD && gait_step >= 0) {
         motion = requested;
         printf("Motion: %s\n", motion_names[motion]);
@@ -319,6 +322,9 @@ static void controller_data(uni_hid_device_t *d,
 
     // ################## END AI-GENERATED CODE ##################
 
+    bool rb_pressed = (gp->buttons & BUTTON_SHOULDER_R) &&
+                  !(previous_buttons & BUTTON_SHOULDER_R);
+
     previous_buttons = gp->buttons;
 
     motion_t requested = joystick_motion(
@@ -338,6 +344,21 @@ static void controller_data(uni_hid_device_t *d,
     if (!controller_armed) {
         if (requested == HOLD)
             controller_armed = true;
+
+        return;
+    }
+
+    if (rb_pressed && requested == HOLD &&
+        (motion == HOLD || motion == STAND)) {
+
+        dab_active = !dab_active;
+
+        if (dab_active) {
+            puts("Xbox RB: Anya dabbing!");
+        }
+        else {
+            puts("Xbox RB: Dab cancelled.");
+        }
 
         return;
     }
@@ -530,6 +551,9 @@ static void help(void) {
          "  help        show commands\n"
          "Xbox left stick: up/down/left/right. Center returns to stand.\n"
          "Xbox X: toggle lie/stand. Moving stick stands up, then walks.\n"
+         "Xbox Y: dance / cancel dance.\n"
+         "Xbox A: return to stand.\n"
+         "Xbox RB: toggle Anya dabbing.\n"
          "Xbox B: freeze current pose immediately.\n"
          "Starts with pulses OFF; enables one joint every 150 ms.\n"
          "Test one supported joint at a time.");
@@ -697,19 +721,18 @@ static void serial_poll(void) {
         }
     }
 }
+
 static void update_robot_face(void) {
 
-    // ################## BEGIN AI-GENERATED CODE ##################
+    if (dab_active) {
+        oled_face_set(FACE_DAB);
+    }
 
-    if (motion == DANCE) {
+    else if (motion == DANCE) {
         oled_face_set(FACE_DANCE);
     }
 
-    else
-
-    // ################## END AI-GENERATED CODE ##################
-
-    if (motion == LIE) {
+    else if (motion == LIE) {
         oled_face_set(FACE_SLEEP);
     }
 
