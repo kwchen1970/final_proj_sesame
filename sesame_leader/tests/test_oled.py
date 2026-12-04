@@ -1,0 +1,61 @@
+from pathlib import Path
+import subprocess,tempfile
+source=Path(__file__).resolve().parents[1] / 'oled_face.c'
+with tempfile.TemporaryDirectory() as d:
+ p=Path(d);(p/'pico').mkdir();(p/'hardware').mkdir()
+ (p/'pico/stdlib.h').write_text('''#pragma once
+#include <stdint.h>
+#include <stdbool.h>
+#include <stddef.h>
+static uint32_t now;
+#define GPIO_FUNC_I2C 1
+static uint32_t get_absolute_time(void){return now;}
+static uint32_t to_ms_since_boot(uint32_t t){return t;}
+static void gpio_set_function(int p,int f){(void)p;(void)f;}
+static void gpio_pull_up(int p){(void)p;}
+static void sleep_ms(int ms){(void)ms;}
+''')
+ (p/'hardware/i2c.h').write_text('''#pragma once
+#include "pico/stdlib.h"
+#define i2c1 1
+static unsigned writes;
+static int i2c_init(int p,int h){(void)p;return h;}
+static int i2c_write_timeout_us(int p,int a,const uint8_t*b,size_t n,bool s,int t){(void)p;(void)a;(void)b;(void)s;(void)t;++writes;return (int)n;}
+''')
+ test='''#include <assert.h>
+#include <stdio.h>
+#include "SOURCE"
+static void render(uint32_t t){now=t;for(int i=0;i<8;++i)oled_face_update();}
+int main(void){
+ oled_face_init();oled_face_set(FACE_IDLE);render(0);
+ assert(frame==0 && !memcmp(buffer,anya_idle_frames[0],1024));
+ render(2999);assert(frame==0);
+ render(3000);assert(frame==1 && !memcmp(buffer,anya_idle_frames[1],1024));
+ assert(memcmp(anya_idle_frames[0],anya_idle_frames[1],1024));
+ oled_face_set(FACE_IDLE);render(3159);assert(frame==1);
+ render(3160);assert(frame==0);
+ const face_t faces[]={FACE_WALK,FACE_SLEEP,FACE_DANCE,FACE_SAD,FACE_EXCITED,FACE_DAB};
+ for(unsigned f=0;f<sizeof(faces)/sizeof(faces[0]);++f){
+  oled_face_set(faces[f]);render(now+1);assert(frame==0);
+  uint8_t count;uint32_t duration;bitmap(&count,&duration);
+  for(unsigned i=0;i<count*2u;++i){
+   uint8_t expected=(frame+1)%count;
+   render(deadline);assert(frame==expected);
+   const uint8_t *src=bitmap(&count,&duration);assert(!memcmp(buffer,src,1024));
+  }
+ }
+ // Switching expressions during a transfer must not mix framebuffers.
+ oled_face_set(FACE_IDLE);now+=1;oled_face_update();assert(page==1);
+ uint8_t snapshot[1024];memcpy(snapshot,buffer,1024);
+ oled_face_set(FACE_DAB);
+ for(int i=0;i<7;++i)oled_face_update();
+ assert(page==8 && !memcmp(snapshot,buffer,1024));
+ oled_face_update();assert(page==1 && !memcmp(buffer,anya_dab_frames[0],1024));
+ unsigned before=writes;oled_face_update();assert(writes-before==2);
+ puts("PASS: idle blink, all bitmap loops, dab timing, state transitions and one-page updates");
+
+}
+'''.replace('SOURCE',str(source))
+ (p/'test.c').write_text(test)
+ subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-I',str(p),str(p/'test.c'),'-o',str(p/'test')],check=True)
+ subprocess.run([str(p/'test')],check=True)
