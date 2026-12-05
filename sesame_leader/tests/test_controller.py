@@ -3,6 +3,7 @@ Run: python3 week3/tests/test_controller.py
 Only the hardware/Bluetooth boundary is stubbed; control and gait code is real.
 """
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 
@@ -47,7 +48,7 @@ static void btstack_run_loop_add_timer(btstack_timer_source_t *t) { (void)t; }
 static void btstack_run_loop_set_timer_handler(btstack_timer_source_t *t, void (*f)(btstack_timer_source_t*)) { (void)t; (void)f; }
 static void btstack_run_loop_execute(void) {}
 enum { CONTROLLER_TYPE_XBoxOneController=32, CONTROLLER_TYPE_PS5Controller=45, UNI_CONTROLLER_CLASS_GAMEPAD=1,
-       UNI_HID_DEVICE_TYPE_GAMEPAD=1, BUTTON_A=1, BUTTON_B=2, BUTTON_X=4, BUTTON_Y=8, BUTTON_SHOULDER_R=128 };
+       UNI_HID_DEVICE_TYPE_GAMEPAD=1, BUTTON_A=1, BUTTON_B=2, BUTTON_X=4, BUTTON_Y=8, BUTTON_SHOULDER_L=16, BUTTON_SHOULDER_R=128 };
 typedef enum { UNI_ERROR_SUCCESS, UNI_ERROR_INVALID_CONTROLLER } uni_error_t;
 typedef enum { UNI_PLATFORM_OOB_GAMEPAD_SYSTEM_BUTTON, UNI_PLATFORM_OOB_BLUETOOTH_ENABLED } uni_platform_oob_event_t;
 typedef struct { int controller_type; bool virtual_device; } uni_hid_device_t;
@@ -65,11 +66,24 @@ struct uni_platform {
 };
 static bool uni_hid_device_is_virtual_device(uni_hid_device_t *d) { return d->virtual_device; }
 static void uni_hid_device_set_allowed_types(uint t) { (void)t; }
-static void uni_bt_start_scanning_and_autoconnect_unsafe(void) { ++scans; }
+static bool scanning;
+static void uni_bt_start_scanning_and_autoconnect_unsafe(void) { ++scans; scanning=true; }
+static void uni_bt_stop_scanning_unsafe(void) { scanning=false; }
 static void uni_bt_del_keys_unsafe(void) { ++erased_keys; }
 static void uni_hid_device_disconnect(uni_hid_device_t *d) { (void)d; }
 static void uni_platform_set_custom(struct uni_platform *p) { (void)p; }
 static void uni_init(int c, const char **v) { (void)c; (void)v; }
+typedef uint8_t bd_addr_t[6];
+static bool bp32_service = true, advertising;
+static uint8_t adv_type_set; static uint16_t adv_interval;
+static const uint8_t *adv_data; static uint8_t adv_len; static unsigned adv_updates;
+static bool uni_bt_service_is_enabled(void) { return bp32_service; }
+static void uni_bt_service_set_enabled(bool e) { bp32_service = e; }
+static void gap_advertisements_set_params(uint16_t mn, uint16_t mx, uint8_t type, uint8_t own,
+    bd_addr_t peer, uint8_t channels, uint8_t filter) {
+ (void)mx; (void)own; (void)peer; (void)channels; (void)filter; adv_interval=mn; adv_type_set=type; }
+static void gap_advertisements_set_data(uint8_t len, uint8_t *data) { adv_len=len; adv_data=data; ++adv_updates; }
+static void gap_advertisements_enable(int e) { advertising = e; }
 """
 TEST = r"""
 #include <assert.h>
@@ -112,7 +126,9 @@ int main(int argc, char **argv) {
  uni_hid_device_t virtual_sony={.controller_type=CONTROLLER_TYPE_PS5Controller,.virtual_device=true};
  assert(controller_ready(&virtual_sony)==UNI_ERROR_INVALID_CONTROLLER);
  assert(controller_ready(&other)==UNI_ERROR_INVALID_CONTROLLER);
+ assert(scanning);
  assert(controller_ready(&primary)==UNI_ERROR_SUCCESS);
+ assert(!scanning); // Connected: stop searching so the broadcast gets radio time.
  for(int i=0;i<8;++i) assert(servos[i].pulse_us==0); // Pairing doesn't energize joints.
  uni_hid_device_t second_sony={.controller_type=CONTROLLER_TYPE_PS5Controller};
  assert(controller_ready(&second_sony)==UNI_ERROR_INVALID_CONTROLLER);
@@ -232,12 +248,46 @@ int main(int argc, char **argv) {
  input.gamepad.buttons=BUTTON_B;controller_data(&alternate,&input);assert(motion==HOLD);
  assert(erased_keys==erased_before);
  controller_disconnected(&alternate);assert(!controller && motion==HOLD);
+ // ---- Slap and broadcast to the follower ----
+ link_packet_t heard;
+ assert(advertising && !bp32_service && adv_type_set==0x03 && adv_interval==0x00A0);
+ assert(link_decode(adv_data,adv_len,&heard) && heard.move==LINK_HOLD);
+ link_broadcast_update(); unsigned updates=adv_updates;
+ link_broadcast_update(); assert(adv_updates==updates); // no change, no radio work
+ assert(controller_ready(&primary)==UNI_ERROR_SUCCESS);
+ report(0,0,0);report(0,0,BUTTON_SHOULDER_L);assert(motion==SLAP);
+ link_broadcast_update();assert(link_decode(adv_data,adv_len,&heard) && heard.move==LINK_SLAP);
+ update_robot_face();assert(displayed_face==FACE_EXCITED);
+ for(int i=0;i<8;++i)assert(target[i]==angle_pulse(i,slap_start_angles[i]));
+ for(uint32_t t=40000;t<=46000 && dance_step<0;t+=20)tick(t);
+ assert(dance_step==0);
+ for(int f=0;f<SLAP_CYCLES*2;++f){
+  tick(next_frame);
+  assert(motion==SLAP && dance_step==f+1);
+  for(int i=0;i<8;++i){
+   int a=slap_frames[f%2][i]>=0?slap_frames[f%2][i]:slap_start_angles[i];
+   assert(servos[i].pulse_us==angle_pulse(i,a));
+  }
+ }
+ tick(next_frame);assert(motion==STAND);
+ link_broadcast_update();assert(link_decode(adv_data,adv_len,&heard) && heard.move==LINK_STAND);
+ // LB again mid-slap cancels back to stand; serial works too.
+ report(0,0,0);report(0,0,BUTTON_SHOULDER_L);assert(motion==SLAP);
+ report(0,0,0);report(0,0,BUTTON_SHOULDER_L);assert(motion==STAND);
+ send("SLAP");assert(motion==SLAP);send("FORWARD");assert(motion==FORWARD);
+ send("FRAME 400");link_broadcast_update();
+ assert(link_decode(adv_data,adv_len,&heard) && heard.move==LINK_FORWARD && heard.frame_ms==400);
+ send("STAND");report(0,0,0);report(0,0,BUTTON_SHOULDER_R);link_broadcast_update();
+ assert(link_decode(adv_data,adv_len,&heard) && heard.move==LINK_STAND && heard.dab);
+ send("STOP");link_broadcast_update();assert(link_decode(adv_data,adv_len,&heard) && heard.move==LINK_HOLD);
+ puts("PASS: LB slap, move broadcast to follower");
  puts("PASS: staggered activation and cancellation, joystick mapping, neutral arming, gait phases, steering, center-to-stand, Square toggle, Triangle dance, R1 dab, wake-and-walk, stop, disconnect, serial override and pairing");
 }
 """
 with tempfile.TemporaryDirectory(prefix="sesame-controller-tests-") as directory:
     root = Path(directory)
     (root / "oled_face.h").write_text((SOURCE.parent / "oled_face.h").read_text())
+    (root / "sesame_link.h").write_text((SOURCE.parent / "sesame_link.h").read_text())
     (root / "stubs.h").write_text(STUBS)
     for name in ["pico/stdlib.h", "pico/cyw43_arch.h", "hardware/clocks.h",
                  "hardware/pwm.h", "btstack.h", "uni.h"]:
@@ -246,7 +296,7 @@ with tempfile.TemporaryDirectory(prefix="sesame-controller-tests-") as directory
         header.write_text('#include "stubs.h"\n')
     (root / "sesame_under_test.c").write_text(SOURCE.read_text())
     (root / "test.c").write_text(TEST)
-    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(root),
+    subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(root),
                     str(root / "test.c"), "-o", str(root / "test")], check=True)
     for controller_type in (45, 32):
         subprocess.run([str(root / "test"), str(controller_type)], check=True)
