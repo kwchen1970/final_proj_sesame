@@ -41,6 +41,7 @@
 #include <btstack.h>
 #include <uni.h>
 #include "oled_face.h"
+#include "sesame_link.h"
 
 #define SERVO_COUNT 8
 #define FRAME_US 20000u
@@ -152,13 +153,29 @@ static const int dance_frames[2][SERVO_COUNT] = {
     {90, 90, 90, 90, 160, 160, 65, 65}
 };
 
-static int dance_step;
+// Slap: the wake-up gesture for the follower. Raise the front-right leg and
+// swat it twice. Assumes R1/R3 are the FRONT right hip/leg; R3 180 = leg
+// down, lower = raised; R1 increasing swings that leg toward the front.
+#define SLAP_FRAME_MS 150u
+#define SLAP_CYCLES 2
+
+static const int slap_start_angles[SERVO_COUNT] = {
+    150, 45, 45, 135, 0, 60, 0, 180
+};
+
+static const int slap_frames[2][SERVO_COUNT] = {
+    {175, -1, -1, -1, -1, 45, -1, -1},
+    {115, -1, -1, -1, -1, 75, -1, -1}
+};
+
+static int dance_step; // Shared by the dance and slap sequences.
 
 typedef enum {
     HOLD,
     STAND,
     LIE,
     DANCE,
+    SLAP,
     FORWARD,
     BACKWARD,
     LEFT,
@@ -172,6 +189,7 @@ static const char *motion_names[] = {
     "stand",
     "lie",
     "dance",
+    "slap",
     "forward",
     "backward",
     "left",
@@ -240,6 +258,9 @@ static void start_motion(motion_t requested) {
         else if (motion == DANCE) {
             angle = dance_start_angles[i];
         }
+        else if (motion == SLAP) {
+            angle = slap_start_angles[i];
+        }
         else {
             angle = stand_angles[i];
         }
@@ -268,7 +289,52 @@ static motion_t joystick_motion(int32_t x, int32_t y) {
     return x < 0 ? LEFT : RIGHT;
 }
 
+// ---- Broadcast the current move to the follower (see sesame_link.h) ----
+static uint8_t link_adv[LINK_ADV_LEN]; // BTstack keeps this pointer.
+static link_packet_t link_sent;
+static bool link_advertising;
+
+static link_move_t link_move(void) {
+    switch (motion) {
+        case STAND:    return LINK_STAND;
+        case LIE:      return LINK_LIE;
+        case DANCE:    return LINK_DANCE;
+        case SLAP:     return LINK_SLAP;
+        case FORWARD:  return LINK_FORWARD;
+        case BACKWARD: return LINK_BACKWARD;
+        case LEFT:     return LINK_LEFT;
+        case RIGHT:    return LINK_RIGHT;
+        default:       return LINK_HOLD;
+    }
+}
+
+// Called every app tick; only touches the radio when something changed.
+static void link_broadcast_update(void) {
+    if (!link_advertising) return;
+    link_packet_t now = {link_move(), dab_active, frame_delay_ms};
+    if (now.move == link_sent.move && now.dab == link_sent.dab &&
+        now.frame_ms == link_sent.frame_ms)
+        return;
+    link_sent = now;
+    link_encode(link_adv, &now);
+    gap_advertisements_set_data(LINK_ADV_LEN, link_adv);
+}
+
+static void link_broadcast_start(void) {
+    // Bluepad32's own BLE config service would replace our advertising data.
+    if (uni_bt_service_is_enabled()) uni_bt_service_set_enabled(false);
+    bd_addr_t no_peer = {0};
+    // 100 ms interval (160 x 0.625 ms), non-connectable, all three channels.
+    gap_advertisements_set_params(0x00A0, 0x00A0, 0x03, 0, no_peer, 0x07, 0x00);
+    link_advertising = true;
+    link_sent.move = LINK_MOVE_COUNT; // Force the first update.
+    link_broadcast_update();
+    gap_advertisements_enable(true);
+    puts("Broadcasting moves to the follower.");
+}
+
 static void bluetooth_ready(void) {
+    link_broadcast_start();
     uni_hid_device_set_allowed_types(UNI_HID_DEVICE_TYPE_GAMEPAD);
     // Keep stored pairing keys across boots; do not erase them here.
     uni_bt_start_scanning_and_autoconnect_unsafe();
@@ -283,6 +349,9 @@ static uni_error_t controller_ready(uni_hid_device_t *d) {
     controller = d;
     previous_buttons = 0;
     controller_release();
+    // Stop looking for more controllers (only one is used). The search keeps
+    // the radio busy and starves the broadcast to the follower.
+    uni_bt_stop_scanning_unsafe();
     // A connection must not resume an old serial or walking command.
     stop_motion();
     cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, 1);
@@ -329,6 +398,9 @@ static void controller_data(uni_hid_device_t *d,
     bool r1_pressed = (gp->buttons & BUTTON_SHOULDER_R) &&
                   !(previous_buttons & BUTTON_SHOULDER_R);
 
+    bool l1_pressed = (gp->buttons & BUTTON_SHOULDER_L) &&
+                  !(previous_buttons & BUTTON_SHOULDER_L);
+
     previous_buttons = gp->buttons;
 
     motion_t requested = joystick_motion(
@@ -363,6 +435,16 @@ static void controller_data(uni_hid_device_t *d,
         else {
             puts("RB / R1: Dab cancelled.");
         }
+
+        return;
+    }
+
+    // LB / L1: slap (wakes a sleeping follower that is close enough).
+    if (l1_pressed) {
+        start_motion(motion == SLAP ? STAND : SLAP);
+
+        stick_motion = HOLD;
+        controller_armed = requested == HOLD;
 
         return;
     }
@@ -455,25 +537,27 @@ static void motion_update(void) {
     next_tick = now + TICK_MS;
     if (motion == HOLD) return;
 
-    if (motion == DANCE && dance_step >= 0) {
+    if ((motion == DANCE || motion == SLAP) && dance_step >= 0) {
+        bool slap = motion == SLAP;
 
-        // Wait until the next dance frame is due.
+        // Wait until the next frame is due.
         if ((int32_t)(now - next_frame) < 0)
             return;
 
-        // Five cycles, two frames per cycle.
-        if (dance_step >= DANCE_CYCLES * 2) {
+        // Fixed number of cycles, two frames per cycle.
+        if (dance_step >= (slap ? SLAP_CYCLES : DANCE_CYCLES) * 2) {
             start_motion(STAND);
-            puts("Dance complete!");
+            puts(slap ? "Slap complete!" : "Dance complete!");
             return;
         }
 
-        // Alternate between dance frame 0 and frame 1.
-        apply_frame(dance_frames[dance_step % 2]);
+        // Alternate between frame 0 and frame 1.
+        apply_frame(slap ? slap_frames[dance_step % 2]
+                         : dance_frames[dance_step % 2]);
 
         dance_step++;
 
-        next_frame = now + DANCE_FRAME_MS;
+        next_frame = now + (slap ? SLAP_FRAME_MS : DANCE_FRAME_MS);
 
         return;
     }
@@ -505,9 +589,9 @@ static void motion_update(void) {
         if (servos[i].pulse_us != target[i]) settled = false;
     }
 
-    if (motion == DANCE && settled && dance_step == -1) {
+    if ((motion == DANCE || motion == SLAP) && settled && dance_step == -1) {
         dance_step = 0;
-        next_frame = now + DANCE_FRAME_MS;
+        next_frame = now + (motion == SLAP ? SLAP_FRAME_MS : DANCE_FRAME_MS);
         return;
     }
     if (motion >= FORWARD && settled && (int32_t)(now - next_frame) >= 0) {
@@ -544,6 +628,7 @@ static void help(void) {
          "  stop        freeze current commanded pose, keep holding torque\n"
          "  stand       move gradually to supplied standing pose\n"
          "  lie         move gradually to legs-out pose\n"
+         "  slap        swat with the front-right leg (wakes the follower)\n"
          "  R1 90       nominal angle 0..180; also L1..L4, R1..R4\n"
          "  00 90       same, using schematic ID 00..07\n"
          "  us R1 1500  pulse width, within that servo's configured limits\n"
@@ -558,6 +643,7 @@ static void help(void) {
          "Y / Triangle: dance / cancel dance.\n"
          "A / Cross: return to stand.\n"
          "RB / R1: toggle Anya dabbing.\n"
+         "LB / L1: slap; wakes a sleeping follower that is close by.\n"
          "B / Circle: freeze current pose immediately.\n"
          "Xbox / PS button: freeze current pose.\n"
          "Starts with pulses OFF; enables one joint every 150 ms.\n"
@@ -614,11 +700,11 @@ static void command(char *line) {
         }
 
         const char *names[] = {
-            "STAND", "LIE", "DANCE", "FORWARD",
+            "STAND", "LIE", "DANCE", "SLAP", "FORWARD",
             "BACKWARD", "LEFT", "RIGHT"
         };
 
-        for (int m = 0; m < 7; ++m)
+        for (int m = 0; m < 8; ++m)
             if (!strcmp(args[0], names[m])) {
                 controller_release();
                 start_motion((motion_t)(STAND + m));
@@ -739,6 +825,10 @@ static void update_robot_face(void) {
         oled_face_set(FACE_DANCE);
     }
 
+    else if (motion == SLAP) {
+        oled_face_set(FACE_EXCITED);
+    }
+
     else if (motion == LIE) {
         oled_face_set(FACE_SLEEP);
     }
@@ -765,6 +855,7 @@ static void app_tick(btstack_timer_source_t *timer) {
     motion_update();
     servo_startup_update();
     update_robot_face();
+    link_broadcast_update();
     btstack_run_loop_set_timer(timer, 5);
     btstack_run_loop_add_timer(timer);
 }

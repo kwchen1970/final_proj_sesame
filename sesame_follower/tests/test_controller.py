@@ -3,6 +3,7 @@ Run: python3 week3/tests/test_controller.py
 Only the hardware/Bluetooth boundary is stubbed; control and gait code is real.
 """
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 
@@ -12,6 +13,7 @@ STUBS = r"""
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <string.h>
 typedef unsigned int uint;
 static uint32_t fake_ms;
 static unsigned scans, erased_keys;
@@ -20,6 +22,11 @@ static face_t displayed_face;
 void oled_face_init(void) {}
 void oled_face_set(face_t f) { displayed_face=f; }
 void oled_face_update(void) {}
+static char shown_text[3][16];
+void oled_face_message(const char *a, const char *b, const char *c, uint32_t ms) {
+ (void)ms; const char *l[3]={a,b,c};
+ for(int i=0;i<3;++i){ shown_text[i][0]=0; if(l[i]) strncpy(shown_text[i],l[i],15); }
+}
 #define PICO_ERROR_TIMEOUT (-1)
 #define GPIO_FUNC_PWM 1
 #define CYW43_WL_GPIO_LED_PIN 0
@@ -65,11 +72,23 @@ struct uni_platform {
 };
 static bool uni_hid_device_is_virtual_device(uni_hid_device_t *d) { return d->virtual_device; }
 static void uni_hid_device_set_allowed_types(uint t) { (void)t; }
-static void uni_bt_start_scanning_and_autoconnect_unsafe(void) { ++scans; }
+static void uni_bt_le_scan_start(void) { ++scans; }
+static bool bredr_on = true;
+static void uni_bt_bredr_set_enabled(bool e) { bredr_on = e; }
 static void uni_bt_del_keys_unsafe(void) { ++erased_keys; }
 static void uni_hid_device_disconnect(uni_hid_device_t *d) { (void)d; }
 static void uni_platform_set_custom(struct uni_platform *p) { (void)p; }
 static void uni_init(int c, const char **v) { (void)c; (void)v; }
+#define HCI_EVENT_PACKET 4
+#define GAP_EVENT_ADVERTISING_REPORT 0xDA
+typedef void (*btstack_packet_handler_t)(uint8_t, uint16_t, uint8_t*, uint16_t);
+typedef struct { btstack_packet_handler_t callback; } btstack_packet_callback_registration_t;
+static void hci_add_event_handler(btstack_packet_callback_registration_t *r) { (void)r; }
+static uint8_t hci_event_packet_get_type(const uint8_t *p) { return p[0]; }
+static const uint8_t *fake_adv; static uint8_t fake_adv_len, fake_rssi;
+static const uint8_t *gap_event_advertising_report_get_data(const uint8_t *p) { (void)p; return fake_adv; }
+static uint8_t gap_event_advertising_report_get_data_length(const uint8_t *p) { (void)p; return fake_adv_len; }
+static uint8_t gap_event_advertising_report_get_rssi(const uint8_t *p) { (void)p; return fake_rssi; }
 """
 TEST = r"""
 #include <assert.h>
@@ -149,8 +168,8 @@ int main(void) {
  send("STAND");report(0,0,0);report(0,0,0);assert(motion==STAND);
  report(0,-500,0);send("R1 90");report(0,-500,0);tick(7000);
  assert(motion==HOLD && servos[0].pulse_us==1500);
- // B and the Xbox button stop; both require neutral before resuming.
- report(0,0,0);report(0,-500,0);report(0,-500,BUTTON_B);assert(motion==HOLD);
+ // The Xbox button stops and requires neutral before resuming.
+ report(0,0,0);report(0,-500,0);controller_event(UNI_PLATFORM_OOB_GAMEPAD_SYSTEM_BUTTON,&xbox);assert(motion==HOLD);
  report(0,-500,0);assert(motion==HOLD);
  report(0,0,0);report(0,-500,0);assert(motion==FORWARD);
  controller_event(UNI_PLATFORM_OOB_GAMEPAD_SYSTEM_BUTTON,&xbox);assert(motion==HOLD);
@@ -172,7 +191,7 @@ int main(void) {
  report(0,0,0);report(0,-500,0);
  assert(motion==FORWARD && gait_step==-1);
  for(int i=0;i<8;++i)assert(target[i]==angle_pulse(i,stand_angles[i]));
- report(0,-500,BUTTON_B);assert(motion==HOLD);
+ controller_event(UNI_PLATFORM_OOB_GAMEPAD_SYSTEM_BUTTON,&xbox);assert(motion==HOLD);
  report(0,0,0);report(0,-500,0);report(0,-500,BUTTON_X);
  assert(motion==LIE);report(0,-500,0);assert(motion==LIE);
  report(0,0,0);assert(motion==LIE);
@@ -201,7 +220,7 @@ int main(void) {
  report(0,0,0);report(0,0,BUTTON_Y);assert(motion==STAND);
  report(0,0,0);report(0,0,BUTTON_Y);report(0,0,0);report(500,0,0);
  assert(motion==RIGHT);update_robot_face();assert(displayed_face==FACE_WALK);
- report(0,0,BUTTON_B);assert(motion==HOLD);
+ controller_event(UNI_PLATFORM_OOB_GAMEPAD_SYSTEM_BUTTON,&xbox);assert(motion==HOLD);
  send("DANCE");assert(motion==DANCE);send("STOP");assert(motion==HOLD);
  // RB toggles only the OLED dab while stationary; movement cancels it.
  report(0,0,0);send("STAND");report(0,0,0);
@@ -212,13 +231,165 @@ int main(void) {
  report(0,0,0);report(0,0,BUTTON_SHOULDER_R);assert(dab_active);
  report(500,0,0);assert(motion==RIGHT && !dab_active);
  report(500,0,BUTTON_SHOULDER_R);assert(!dab_active);
- report(0,0,BUTTON_B);assert(motion==HOLD && !dab_active);
- puts("PASS: staggered activation and cancellation, joystick mapping, neutral arming, gait phases, steering, center-to-stand, X toggle, wake-and-walk, stop, disconnect, serial override and pairing");
+ controller_event(UNI_PLATFORM_OOB_GAMEPAD_SYSTEM_BUTTON,&xbox);assert(motion==HOLD && !dab_active);
+ // A waves a fixed number of times, then returns to stand.
+ report(0,0,0);report(0,0,0);report(0,0,BUTTON_A);assert(motion==WAVE);
+ report(0,0,BUTTON_A);assert(motion==WAVE);
+ update_robot_face();assert(displayed_face==FACE_EXCITED);
+ for(uint32_t t=20000;t<=24000 && dance_step<0;t+=20)tick(t);
+ assert(dance_step==0);
+ for(int f=0;f<WAVE_CYCLES*2;++f){
+  tick(next_frame);
+  assert(motion==WAVE && dance_step==f+1);
+  for(int i=0;i<8;++i){
+   int a=wave_frames[f%2][i]>=0?wave_frames[f%2][i]:wave_start_angles[i];
+   assert(servos[i].pulse_us==angle_pulse(i,a));
+  }
+ }
+ tick(next_frame);assert(motion==STAND);
+ report(0,0,0);report(0,0,BUTTON_A);assert(motion==WAVE);
+ report(0,0,0);report(0,0,BUTTON_A);assert(motion==STAND);
+ // B toggles splay on edges; stick walks out of it.
+ report(0,0,0);report(0,0,BUTTON_B);assert(motion==SPLAY);
+ report(0,0,BUTTON_B);assert(motion==SPLAY);
+ for(int i=0;i<8;++i)assert(target[i]==angle_pulse(i,splay_angles[i]));
+ for(uint32_t t=30000;t<=34000;t+=20)tick(t);
+ for(int i=0;i<8;++i)assert(servos[i].pulse_us==angle_pulse(i,splay_angles[i]));
+ report(0,0,0);assert(motion==SPLAY);
+ report(0,0,BUTTON_B);assert(motion==STAND);
+ report(0,0,0);report(0,0,BUTTON_B);report(0,0,0);report(0,-500,0);assert(motion==FORWARD);
+ send("WAVE");assert(motion==WAVE);send("SPLAY");assert(motion==SPLAY);
+ // ---- Follow the leader ----
+ // Wire format round trip; other advertisers are ignored.
+ uint8_t adv[LINK_ADV_LEN]; link_packet_t pk={LINK_DANCE,true,250}, got;
+ link_encode(adv,&pk);
+ assert(link_decode(adv,LINK_ADV_LEN,&got) && got.move==LINK_DANCE && got.dab && got.frame_ms==250);
+ adv[7]='X'; assert(!link_decode(adv,LINK_ADV_LEN,&got));
+ uint8_t junk[]={0x05,0x09,'p','h','o','n'}; assert(!link_decode(junk,sizeof junk,&got));
+ uint8_t cut[]={0x09,0xFF,0xFF}; assert(!link_decode(cut,sizeof cut,&got));
+ link_packet_t bogus={LINK_MOVE_COUNT,false,250}; link_encode(adv,&bogus); assert(!link_decode(adv,LINK_ADV_LEN,&got));
+ // Classic Bluetooth stays off so the radio keeps listening for the leader.
+ xbox_platform.init(0,NULL); assert(!bredr_on);
+ // Copy instantly for the wake/follow checks; the delay has its own test below.
+ send("DELAY 0"); assert(mimic_delay_ms==0);
+ // Asleep: ignores moves other than a slap, and slaps from too far away.
+ send("SLEEP"); assert(follow_mode==FOLLOW_ASLEEP && motion==SPLAY);
+ update_robot_face(); assert(displayed_face==FACE_SLEEP);
+ uint32_t t=50000;
+ #define HEAR(m,d,ms,r) do{ link_packet_t q={m,d,ms}; leader_heard(&q,r,t); }while(0)
+ HEAR(LINK_FORWARD,false,250,-85); assert(follow_mode==FOLLOW_ASLEEP && motion==SPLAY);
+ for(int i=0;i<10;++i){t+=100;HEAR(LINK_SLAP,false,250,-85);}
+ assert(follow_mode==FOLLOW_ASLEEP && motion==SPLAY && far_slap_reported);
+ assert(!strcmp(shown_text[0],"TOO FAR") && !strcmp(shown_text[1],"-85 DBM"));
+ // Walking closer: the smoothed signal must climb past -60 dBm first.
+ t+=100;HEAR(LINK_SLAP,false,250,-45); assert(follow_mode==FOLLOW_ASLEEP && leader_rssi==-75);
+ for(int i=0;i<10 && !slapped;++i){t+=100;HEAR(LINK_SLAP,false,250,-45);}
+ assert(slapped && follow_mode==FOLLOW_ASLEEP && motion==SPLAY && leader_rssi>=-60);
+ assert(!strcmp(shown_text[0],"OUCH"));
+ // Felt the slap, but stays asleep while it goes on...
+ for(int i=0;i<10;++i){t+=100;HEAR(LINK_SLAP,false,250,-45);fake_ms=t;follow_update();}
+ assert(follow_mode==FOLLOW_ASLEEP && motion==SPLAY && !slap_ended);
+ // ...and for WAKE_DELAY_MS after it ends, even with the leader nearby.
+ t+=100;HEAR(LINK_STAND,false,250,-45); assert(slap_ended && slap_end_ms==t);
+ uint32_t ended=t;
+ while(t<ended+WAKE_DELAY_MS-100){
+  t+=100;HEAR(LINK_STAND,false,250,-45);fake_ms=t;follow_update();
+  assert(follow_mode==FOLLOW_ASLEEP && motion==SPLAY);
+ }
+ update_robot_face(); assert(displayed_face==FACE_SLEEP);
+ fake_ms=ended+WAKE_DELAY_MS-1; follow_update(); assert(follow_mode==FOLLOW_ASLEEP);
+ fake_ms=ended+WAKE_DELAY_MS; follow_update(); assert(follow_mode==FOLLOW_ON && motion==STAND && !slapped);
+ t=fake_ms;
+ update_robot_face(); assert(displayed_face==FACE_EXCITED);
+ fake_ms=t+WAKE_FACE_MS; update_robot_face(); assert(displayed_face!=FACE_EXCITED);
+ // Following: copy every change, at any distance, at the leader's pace.
+ // Stays awake as long as the leader keeps broadcasting.
+ for(int i=0;i<100;++i){t+=100;HEAR(LINK_STAND,false,250,-50);fake_ms=t;follow_update();}
+ assert(follow_mode==FOLLOW_ON && motion==STAND);
+ t+=100;HEAR(LINK_STAND,false,250,-50); assert(motion==STAND);
+ t+=100;HEAR(LINK_FORWARD,false,400,-50); assert(motion==FORWARD && frame_delay_ms==400);
+ t+=100;HEAR(LINK_FORWARD,false,400,-90); assert(motion==FORWARD && follow_mode==FOLLOW_ON);
+ t+=100;HEAR(LINK_LEFT,false,400,-90); assert(motion==LEFT);
+ t+=100;HEAR(LINK_HOLD,false,400,-90); assert(motion==HOLD);
+ t+=100;HEAR(LINK_STAND,true,400,-90); assert(motion==STAND && dab_active);
+ t+=100;HEAR(LINK_LIE,false,400,-90); assert(motion==LIE && !dab_active);
+ t+=100;HEAR(LINK_DANCE,false,400,-90); assert(motion==DANCE);
+ t+=100;HEAR(LINK_SLAP,false,400,-90); assert(motion==WAVE);
+ // With a delay, each move is copied that much later, in order.
+ send("DELAY 600"); assert(mimic_delay_ms==600);
+ send("DELAY 9000"); send("DELAY -1"); assert(mimic_delay_ms==600);
+ t+=100;HEAR(LINK_FORWARD,false,400,-90); uint32_t seen=t; assert(motion==WAVE && mimic_count==1);
+ t+=200;HEAR(LINK_LEFT,false,400,-90); assert(motion==WAVE && mimic_count==2);
+ t+=100;HEAR(LINK_LEFT,false,400,-90); assert(mimic_count==2); // repeats are not new moves
+ fake_ms=seen+599; follow_update(); assert(motion==WAVE);
+ fake_ms=seen+600; follow_update(); assert(motion==FORWARD && mimic_count==1);
+ fake_ms=seen+799; follow_update(); assert(motion==FORWARD);
+ fake_ms=seen+800; follow_update(); assert(motion==LEFT && mimic_count==0);
+ t=fake_ms; HEAR(LINK_STAND,true,400,-90); fake_ms=t+600; follow_update(); assert(motion==STAND && dab_active);
+ t=fake_ms; HEAR(LINK_SLAP,false,400,-90); fake_ms=t+600; follow_update(); assert(motion==WAVE);
+ // Queue overflow keeps the oldest moves and the newest one.
+ for(int i=0;i<MIMIC_QUEUE+3;++i){t+=10;HEAR(i%2?LINK_LEFT:LINK_RIGHT,false,400,-90);}
+ assert(mimic_count==MIMIC_QUEUE);
+ fake_ms=t+600; follow_update(); assert(mimic_count==0 && motion==RIGHT); // the newest move (i=10)
+ // A move already waiting keeps its time when the delay changes.
+ t=fake_ms; HEAR(LINK_FORWARD,false,400,-90); assert(mimic_count==1);
+ send("DELAY 0"); fake_ms=t+600; follow_update(); assert(motion==FORWARD);
+ t=fake_ms; HEAR(LINK_SLAP,false,400,-90); assert(motion==WAVE); // delay 0: instant
+ // A controller connecting or dropping does not interrupt following.
+ controller_disconnected(&xbox); assert(motion==WAVE && follow_mode==FOLLOW_ON);
+ fake_ms=t; update_robot_face(); assert(displayed_face==FACE_EXCITED); // wave face, not sad
+ assert(controller_ready(&xbox)==UNI_ERROR_SUCCESS); assert(motion==WAVE);
+ // Leader silent for 7 s: back to sleep, and the face says why.
+ fake_ms=t+LEADER_TIMEOUT_MS-1; follow_update(); assert(follow_mode==FOLLOW_ON);
+ fake_ms=t+LEADER_TIMEOUT_MS; follow_update(); assert(follow_mode==FOLLOW_ASLEEP && motion==SPLAY);
+ assert(LEADER_TIMEOUT_MS==7000u && !strcmp(sleep_reason,"lost the leader's signal for 7 s"));
+ assert(!strcmp(shown_text[0],"LOST") && !strcmp(shown_text[1],"LEADER"));
+ // B wakes by hand; while manual, even a close slap is ignored.
+ t=fake_ms;
+ report(0,0,0);report(0,0,0);report(0,0,BUTTON_B); assert(follow_mode==FOLLOW_OFF && motion==STAND);
+ for(int i=0;i<6;++i){t+=100;HEAR(LINK_SLAP,false,250,-40);}
+ assert(follow_mode==FOLLOW_OFF && motion==STAND);
+ // B again sleeps and waits; a close slap arrives through the HCI handler.
+ report(0,0,0);report(0,0,BUTTON_B); assert(follow_mode==FOLLOW_ASLEEP && motion==SPLAY);
+ assert(!strcmp(sleep_reason,"B button"));
+ pk.move=LINK_SLAP; link_encode(adv,&pk); fake_adv=adv; fake_adv_len=LINK_ADV_LEN; fake_rssi=(uint8_t)(int8_t)-40;
+ uint8_t event[1]={GAP_EVENT_ADVERTISING_REPORT};
+ fake_ms=t+100; link_packet_handler(HCI_EVENT_PACKET,0,event,1);
+ assert(follow_mode==FOLLOW_ASLEEP && slapped && leader_rssi==-40);
+ // Slapping again during the wait restarts the countdown.
+ t=fake_ms+100; HEAR(LINK_STAND,false,250,-40); uint32_t first_end=t;
+ t+=2000; HEAR(LINK_SLAP,false,250,-40); assert(!slap_ended);
+ t+=100; HEAR(LINK_STAND,false,250,-40);
+ fake_ms=first_end+WAKE_DELAY_MS; follow_update(); assert(follow_mode==FOLLOW_ASLEEP);
+ // On waking it joins whatever the leader is already doing.
+ t+=100; HEAR(LINK_FORWARD,false,250,-40);
+ fake_ms=slap_end_ms+WAKE_DELAY_MS; follow_update(); assert(follow_mode==FOLLOW_ON && motion==FORWARD);
+ // The leader leaving before the wake-up cancels it.
+ send("SLEEP"); t=fake_ms; HEAR(LINK_SLAP,false,250,-40); HEAR(LINK_STAND,false,250,-40);
+ assert(slapped); fake_ms=t+LEADER_TIMEOUT_MS; follow_update();
+ assert(follow_mode==FOLLOW_ASLEEP && !slapped);
+ // Close slap again, then wake to test manual takeover below.
+ t=fake_ms; HEAR(LINK_SLAP,false,250,-40); HEAR(LINK_STAND,false,250,-40);
+ t+=WAKE_DELAY_MS-1; HEAR(LINK_STAND,false,250,-40); fake_ms=t+1; follow_update();
+ assert(follow_mode==FOLLOW_ON);
+ // The stick takes over.
+ report(0,0,0);report(0,-500,0); assert(follow_mode==FOLLOW_OFF && motion==FORWARD);
+ // Serial: near threshold, follow without a slap, manual takeover.
+ send("NEAR -30"); assert(wake_rssi==-30); send("NEAR 5"); assert(wake_rssi==-30);
+ send("NEAR -60"); assert(wake_rssi==-60);
+ send("FOLLOW"); assert(follow_mode==FOLLOW_ON && motion==STAND);
+ send("DELAY 500"); t=fake_ms; HEAR(LINK_DANCE,false,250,-40); assert(mimic_count==1 && motion==STAND);
+ send("STATUS");
+ send("LIE"); assert(follow_mode==FOLLOW_OFF && motion==LIE && mimic_count==0);
+ fake_ms=t+1000; follow_update(); assert(motion==LIE);
+ puts("PASS: follower sleep, slap-to-wake by signal strength after a delay, delayed mimicking, leader timeout, manual takeover");
+ puts("PASS: staggered activation and cancellation, joystick mapping, neutral arming, gait phases, steering, center-to-stand, X toggle, A wave, B splay, wake-and-walk, stop, disconnect, serial override and pairing");
 }
 """
 with tempfile.TemporaryDirectory(prefix="sesame-controller-tests-") as directory:
     root = Path(directory)
     (root / "oled_face.h").write_text((SOURCE.parent / "oled_face.h").read_text())
+    (root / "sesame_link.h").write_text((SOURCE.parent / "sesame_link.h").read_text())
     (root / "stubs.h").write_text(STUBS)
     for name in ["pico/stdlib.h", "pico/cyw43_arch.h", "hardware/clocks.h",
                  "hardware/pwm.h", "btstack.h", "uni.h"]:
@@ -227,6 +398,6 @@ with tempfile.TemporaryDirectory(prefix="sesame-controller-tests-") as directory
         header.write_text('#include "stubs.h"\n')
     (root / "sesame_under_test.c").write_text(SOURCE.read_text())
     (root / "test.c").write_text(TEST)
-    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(root),
+    subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(root),
                     str(root / "test.c"), "-o", str(root / "test")], check=True)
     subprocess.run([str(root / "test")], check=True)

@@ -1,5 +1,5 @@
 from pathlib import Path
-import subprocess,tempfile
+import os,subprocess,tempfile
 source=Path(__file__).resolve().parents[1] / 'oled_face.c'
 with tempfile.TemporaryDirectory() as d:
  p=Path(d);(p/'pico').mkdir();(p/'hardware').mkdir()
@@ -52,10 +52,23 @@ int main(void){
  assert(page==8 && !memcmp(snapshot,buffer,1024));
  oled_face_update();assert(page==1 && !memcmp(buffer,anya_dab_frames[0],1024));
  unsigned before=writes;oled_face_update();assert(writes-before==2);
+ // Text messages replace the face for a while, then the face comes back.
+ while(page<8)oled_face_update(); // finish the face being sent
+ now+=10;oled_face_message("lost","Leader",NULL,4000);
+ uint32_t shown=now;
+ for(int i=0;i<8;++i)oled_face_update();
+ assert(page==8 && !memcmp(buffer,message,1024));
+ int lit=0;for(int i=0;i<1024;++i)lit+=buffer[i]!=0;assert(lit>0);
+ assert(!memcmp(glyph('l'),glyph('L'),5) && glyph('?')==glyph(' '));
+ now=shown+3999;oled_face_update();assert(page==8 && !memcmp(buffer,message,1024));
+ now=shown+4000;for(int i=0;i<8;++i)oled_face_update();
+ assert(!message_on && page==8 && memcmp(buffer,message,1024));
+ oled_face_message("12345678901234",NULL,NULL,10);for(int i=0;i<8;++i)oled_face_update(); // clipped to 10
+ puts("PASS: text messages");
  puts("PASS: idle blink, all bitmap loops, dab timing, state transitions and one-page updates");
 
 }
 '''.replace('SOURCE',str(source))
  (p/'test.c').write_text(test)
- subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-I',str(p),str(p/'test.c'),'-o',str(p/'test')],check=True)
+ subprocess.run([os.environ.get('CC','cc'),'-std=c11','-Wall','-Wextra','-Werror','-I',str(p),str(p/'test.c'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)
