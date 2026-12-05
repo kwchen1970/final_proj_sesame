@@ -17,7 +17,7 @@
  *
  * Wire each servo SIGNAL to its GPIO. Use a separate servo-rated supply
  * at the voltage specified for your servos, with its ground connected to
- * Pico GND (e.g. header pin 3). Do not power eight servos from Pico 3V3.
+ * Pico GND (e.g. header pin 3). Do not power exzight servos from Pico 3V3.
  * Support the robot and test one joint at a time before fitting linkages.
  *
  * 50 Hz PWM = one pulse every 20 ms. Pulse WIDTH sets servo position.
