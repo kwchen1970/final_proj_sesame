@@ -168,6 +168,89 @@ static const int slap_frames[2][SERVO_COUNT] = {
     {115, -1, -1, -1, -1, 75, -1, -1}
 };
 
+// ################## BEGIN AI-GENERATED CODE ##################
+// New motions use the OLED end as front: R2/R4 and L2/L4.
+// Rear legs are R1/R3 and L1/L3. Array order: R1,R2,L1,L2,R4,R3,L3,L4.
+// Tune endpoints in these tables, durations below, and cycle counts here.
+#define SCISSOR_MS 500u
+#define SCISSOR_CYCLES 5u
+#define DRAG_LIFT_MS 150u
+#define DRAG_SWING_MS 400u
+#define DRAG_CYCLES 5u
+#define SNOW_ANGEL_MS 600u
+#define SNOW_ANGEL_CYCLES 5u
+
+typedef struct {
+    int angles[SERVO_COUNT];
+    uint32_t duration_ms;
+} pose_frame_t;
+typedef struct {
+    const int *entry;
+    const pose_frame_t *frames;
+    uint frame_count, cycles;
+} pose_sequence_t;
+
+static const int scissor_entry[] = {170,45,10,135,0,90,90,180};
+static const pose_frame_t scissor_frames[] = {
+    {{90,45,90,135,0,90,90,180}, SCISSOR_MS},
+    {{170,45,10,135,0,90,90,180}, SCISSOR_MS},
+};
+static const int drag_entry[] = {170,45,10,135,0,90,90,180};
+static const pose_frame_t drag_frames[] = {
+    {{170,45,10,135,10,90,90,145}, DRAG_LIFT_MS},
+    // L2 decreases while L4 is lifted; grounded R2 decreases to push.
+    {{90,20,90,110,10,90,90,145}, DRAG_SWING_MS},
+    {{90,20,90,110,10,90,90,175}, DRAG_LIFT_MS},
+    {{90,20,90,110,35,90,90,175}, DRAG_LIFT_MS},
+    // R2 increases while R4 is lifted; grounded L2 increases to push.
+    // Corrected R2's supplied 70->20 order to match the existing forward gait.
+    {{170,70,10,160,35,90,90,175}, DRAG_SWING_MS},
+    {{170,70,10,160,5,90,90,175}, DRAG_LIFT_MS},
+};
+static const int snow_entry[] = {170,10,10,170,90,90,90,90};
+static const pose_frame_t snow_frames[] = {
+    {{90,90,90,90,90,90,90,90}, SNOW_ANGEL_MS},
+    {{170,10,10,170,90,90,90,90}, SNOW_ANGEL_MS},
+};
+// ################## BEGIN AI-GENERATED CODE ##################
+// Displacements from straight-down, NOT relative to CRAB_EXTENDED_DEG.
+// For first hardware tests, set CRAB_CROUCH_DEG to 30 or 40.
+#define CRAB_CROUCH_DEG 70
+#define CRAB_EXTENDED_DEG 5
+#define CRAB_LEAN_MS 180u
+#define CRAB_BOUNCE_MS 80u
+#define CRAB_CYCLES 8u
+_Static_assert(CRAB_EXTENDED_DEG >= 0 && CRAB_EXTENDED_DEG <= CRAB_CROUCH_DEG &&
+               CRAB_CROUCH_DEG <= 90, "Crab angles must satisfy 0 <= extended <= crouch <= 90");
+_Static_assert(CRAB_LEAN_MS > 0 && CRAB_BOUNCE_MS > 0 && CRAB_CYCLES > 0,
+               "Crab phase durations and repetition count must be positive");
+// Horizontal joints never sweep: lean/bounce uses only vertical joints.
+// Mirror around 90: R4/L3 extend at 0, R3/L4 extend at 180.
+static const pose_frame_t crab_rave_frames[] = {
+    {{135,45,45,135,CRAB_EXTENDED_DEG,180-CRAB_EXTENDED_DEG,
+                    CRAB_CROUCH_DEG,180-CRAB_CROUCH_DEG}, CRAB_LEAN_MS},
+    {{135,45,45,135,CRAB_EXTENDED_DEG,180-CRAB_EXTENDED_DEG,
+                    CRAB_EXTENDED_DEG,180-CRAB_EXTENDED_DEG}, CRAB_BOUNCE_MS},
+    {{135,45,45,135,CRAB_CROUCH_DEG,180-CRAB_CROUCH_DEG,
+                    CRAB_EXTENDED_DEG,180-CRAB_EXTENDED_DEG}, CRAB_LEAN_MS},
+    {{135,45,45,135,CRAB_EXTENDED_DEG,180-CRAB_EXTENDED_DEG,
+                    CRAB_EXTENDED_DEG,180-CRAB_EXTENDED_DEG}, CRAB_BOUNCE_MS},
+};
+// ################## END AI-GENERATED CODE ##################
+
+static const pose_sequence_t custom_sequences[] = {
+    {scissor_entry, scissor_frames, 2, SCISSOR_CYCLES},
+    {drag_entry, drag_frames, 6, DRAG_CYCLES},
+    {snow_entry, snow_frames, 2, SNOW_ANGEL_CYCLES},
+// ################## BEGIN AI-GENERATED CODE ##################
+    {stand_angles, crab_rave_frames, 4, CRAB_CYCLES},
+// ################## END AI-GENERATED CODE ##################
+};
+static int custom_step;
+static uint32_t custom_started;
+static uint custom_from[SERVO_COUNT];
+// ################## END AI-GENERATED CODE ##################
+
 static int dance_step; // Shared by the dance and slap sequences.
 
 typedef enum {
@@ -176,6 +259,12 @@ typedef enum {
     LIE,
     DANCE,
     SLAP,
+// ################## BEGIN AI-GENERATED CODE ##################
+    SCISSOR,
+    DRAGWALK,
+    SNOWANGEL,
+    CRABRAVE,
+// ################## END AI-GENERATED CODE ##################
     FORWARD,
     BACKWARD,
     LEFT,
@@ -190,6 +279,12 @@ static const char *motion_names[] = {
     "lie",
     "dance",
     "slap",
+// ################## BEGIN AI-GENERATED CODE ##################
+    "scissor",
+    "dragwalk",
+    "snowangel",
+    "crabrave",
+// ################## END AI-GENERATED CODE ##################
     "forward",
     "backward",
     "left",
@@ -202,6 +297,10 @@ static uint target[SERVO_COUNT];
 static uni_hid_device_t *controller;
 static bool controller_armed;
 static uint16_t previous_buttons;
+// ################## BEGIN AI-GENERATED CODE ##################
+static uint8_t previous_dpad;
+// ################## END AI-GENERATED CODE ##################
+
 static motion_t stick_motion = HOLD;
 static bool dab_active = false;
 
@@ -248,6 +347,10 @@ static void start_motion(motion_t requested) {
 
 
     dance_step = -1;
+// ################## BEGIN AI-GENERATED CODE ##################
+    custom_step = -1;
+// ################## END AI-GENERATED CODE ##################
+
 
     for (int i = 0; i < SERVO_COUNT; ++i) {
         int angle;
@@ -258,6 +361,11 @@ static void start_motion(motion_t requested) {
         else if (motion == DANCE) {
             angle = dance_start_angles[i];
         }
+// ################## BEGIN AI-GENERATED CODE ##################
+        else if (motion >= SCISSOR && motion <= CRABRAVE) {
+            angle = custom_sequences[motion - SCISSOR].entry[i];
+        }
+// ################## END AI-GENERATED CODE ##################
         else if (motion == SLAP) {
             angle = slap_start_angles[i];
         }
@@ -278,6 +386,46 @@ static void start_motion(motion_t requested) {
             break;
         }
 }
+
+// ################## BEGIN AI-GENERATED CODE ##################
+// Same entry point style as the supplied Sesame functions, without blocking.
+static void runScissorPose(void) { start_motion(SCISSOR); }
+static void runDragWalkPose(void) { start_motion(DRAGWALK); }
+static void runSnowAngelPose(void) { start_motion(SNOWANGEL); }
+static void runCrabRavePose(void) { start_motion(CRABRAVE); }
+
+static void custom_begin_frame(uint32_t now) {
+    const pose_sequence_t *seq = &custom_sequences[motion - SCISSOR];
+    const pose_frame_t *frame = &seq->frames[custom_step % seq->frame_count];
+    custom_started = now;
+    for (int i = 0; i < SERVO_COUNT; ++i) {
+        custom_from[i] = servos[i].pulse_us;
+        target[i] = angle_pulse(i, frame->angles[i]);
+    }
+}
+
+// Interpolate each timed phase instead of jumping the full 80-degree sweep.
+// Entry uses the existing slew limit and staggered activation. Phase timing
+// is independent of Bluetooth packets, serial input, and OLED transfers.
+static void custom_update(uint32_t now) {
+    const pose_sequence_t *seq = &custom_sequences[motion - SCISSOR];
+    const pose_frame_t *frame = &seq->frames[custom_step % seq->frame_count];
+    uint32_t elapsed = now - custom_started;
+    if (elapsed > frame->duration_ms) elapsed = frame->duration_ms;
+    for (int i = 0; i < SERVO_COUNT; ++i) {
+        int32_t delta = (int32_t)target[i] - (int32_t)custom_from[i];
+        int32_t pulse = (int32_t)custom_from[i] +
+            (int32_t)((int64_t)delta * elapsed / frame->duration_ms);
+        set_pulse(&servos[i], (uint)pulse);
+    }
+    if (elapsed == frame->duration_ms) {
+        if (++custom_step >= (int)(seq->frame_count * seq->cycles)) {
+            start_motion(STAND);
+            puts("Custom motion complete; returning to stand.");
+        } else custom_begin_frame(now);
+    }
+}
+// ################## END AI-GENERATED CODE ##################
 
 // Bluepad32 normalizes stick axes to approximately -512..511.
 // Up is negative Y. A 20% dead zone avoids movement from stick drift.
@@ -300,6 +448,13 @@ static link_move_t link_move(void) {
         case LIE:      return LINK_LIE;
         case DANCE:    return LINK_DANCE;
         case SLAP:     return LINK_SLAP;
+// ################## BEGIN AI-GENERATED CODE ##################
+        case SCISSOR:   return LINK_SCISSOR;
+        case DRAGWALK:  return LINK_DRAGWALK;
+        case SNOWANGEL: return LINK_SNOWANGEL;
+        case CRABRAVE:  return LINK_CRABRAVE;
+// ################## END AI-GENERATED CODE ##################
+
         case FORWARD:  return LINK_FORWARD;
         case BACKWARD: return LINK_BACKWARD;
         case LEFT:     return LINK_LEFT;
@@ -348,6 +503,10 @@ static uni_error_t controller_ready(uni_hid_device_t *d) {
         return UNI_ERROR_INVALID_CONTROLLER;
     controller = d;
     previous_buttons = 0;
+// ################## BEGIN AI-GENERATED CODE ##################
+    previous_dpad = 0;
+// ################## END AI-GENERATED CODE ##################
+
     controller_release();
     // Stop looking for more controllers (only one is used). The search keeps
     // the radio busy and starves the broadcast to the follower.
@@ -364,6 +523,10 @@ static void controller_disconnected(uni_hid_device_t *d) {
     if (d != controller) return;
     controller = NULL;
     previous_buttons = 0;
+// ################## BEGIN AI-GENERATED CODE ##################
+    previous_dpad = 0;
+// ################## END AI-GENERATED CODE ##################
+
     controller_release();
     stop_motion();
     cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, 0);
@@ -401,6 +564,10 @@ static void controller_data(uni_hid_device_t *d,
     bool l1_pressed = (gp->buttons & BUTTON_SHOULDER_L) &&
                   !(previous_buttons & BUTTON_SHOULDER_L);
 
+// ################## BEGIN AI-GENERATED CODE ##################
+    uint8_t dpad_pressed = gp->dpad & (uint8_t)~previous_dpad;
+    previous_dpad = gp->dpad;
+// ################## END AI-GENERATED CODE ##################
     previous_buttons = gp->buttons;
 
     motion_t requested = joystick_motion(
@@ -423,6 +590,24 @@ static void controller_data(uni_hid_device_t *d,
 
         return;
     }
+
+// ################## BEGIN AI-GENERATED CODE ##################
+    // Previously unused D-pad directions. Existing button mappings are intact.
+    if (dpad_pressed & (DPAD_UP | DPAD_LEFT | DPAD_RIGHT | DPAD_DOWN)) {
+        motion_t chosen = (dpad_pressed & DPAD_UP) ? SCISSOR :
+                          (dpad_pressed & DPAD_LEFT) ? DRAGWALK :
+                          (dpad_pressed & DPAD_RIGHT) ? SNOWANGEL : CRABRAVE;
+        if (motion == chosen) start_motion(STAND);
+        else if (chosen == SCISSOR) runScissorPose();
+        else if (chosen == DRAGWALK) runDragWalkPose();
+        else if (chosen == SNOWANGEL) runSnowAngelPose();
+        else runCrabRavePose();
+        stick_motion = HOLD;
+        controller_armed = requested == HOLD;
+        return;
+    }
+    if (gp->dpad & (DPAD_UP | DPAD_LEFT | DPAD_RIGHT | DPAD_DOWN)) return;
+// ################## END AI-GENERATED CODE ##################
 
     if (r1_pressed && requested == HOLD &&
         (motion == HOLD || motion == STAND)) {
@@ -537,6 +722,13 @@ static void motion_update(void) {
     next_tick = now + TICK_MS;
     if (motion == HOLD) return;
 
+// ################## BEGIN AI-GENERATED CODE ##################
+    if (motion >= SCISSOR && motion <= CRABRAVE && custom_step >= 0) {
+        custom_update(now);
+        return;
+    }
+// ################## END AI-GENERATED CODE ##################
+
     if ((motion == DANCE || motion == SLAP) && dance_step >= 0) {
         bool slap = motion == SLAP;
 
@@ -589,6 +781,14 @@ static void motion_update(void) {
         if (servos[i].pulse_us != target[i]) settled = false;
     }
 
+// ################## BEGIN AI-GENERATED CODE ##################
+    if (motion >= SCISSOR && motion <= CRABRAVE && settled && custom_step == -1) {
+        custom_step = 0;
+        custom_begin_frame(now);
+        return;
+    }
+// ################## END AI-GENERATED CODE ##################
+
     if ((motion == DANCE || motion == SLAP) && settled && dance_step == -1) {
         dance_step = 0;
         next_frame = now + (motion == SLAP ? SLAP_FRAME_MS : DANCE_FRAME_MS);
@@ -628,6 +828,12 @@ static void help(void) {
          "  stop        freeze current commanded pose, keep holding torque\n"
          "  stand       move gradually to supplied standing pose\n"
          "  lie         move gradually to legs-out pose\n"
+// ################## BEGIN AI-GENERATED CODE ##################
+         "  scissor / dragwalk / snowangel  five-cycle custom motions\n"
+         "D-pad Up: scissor. Left: drag walk. Right: snow angel.\n"
+         "D-pad Down / crabrave: eight-cycle Crab Rave dance.\n"
+         "Press the same direction again to cancel; B / Circle freezes.\n"
+// ################## END AI-GENERATED CODE ##################
          "  slap        swat with the front-right leg (wakes the follower)\n"
          "  R1 90       nominal angle 0..180; also L1..L4, R1..R4\n"
          "  00 90       same, using schematic ID 00..07\n"
@@ -700,16 +906,20 @@ static void command(char *line) {
         }
 
         const char *names[] = {
-            "STAND", "LIE", "DANCE", "SLAP", "FORWARD",
+// ################## BEGIN AI-GENERATED CODE ##################
+            "STAND", "LIE", "DANCE", "SLAP", "SCISSOR", "DRAGWALK", "SNOWANGEL", "CRABRAVE", "FORWARD",
+// ################## END AI-GENERATED CODE ##################
             "BACKWARD", "LEFT", "RIGHT"
         };
 
-        for (int m = 0; m < 8; ++m)
+// ################## BEGIN AI-GENERATED CODE ##################
+        for (int m = 0; m < (int)(sizeof(names) / sizeof(names[0])); ++m)
             if (!strcmp(args[0], names[m])) {
                 controller_release();
                 start_motion((motion_t)(STAND + m));
                 return;
             }
+// ################## END AI-GENERATED CODE ##################
     }
     if (count == 1 && !strcmp(args[0], "STATUS")) {
         const char *name = !controller ? "not connected" :
@@ -821,9 +1031,15 @@ static void update_robot_face(void) {
         oled_face_set(FACE_DAB);
     }
 
-    else if (motion == DANCE) {
+// ################## BEGIN AI-GENERATED CODE ##################
+    else if (motion == DANCE || motion == SCISSOR || motion == SNOWANGEL || motion == CRABRAVE) {
         oled_face_set(FACE_DANCE);
     }
+    else if (motion == DRAGWALK) {
+        oled_face_set(FACE_WALK);
+    }
+// ################## END AI-GENERATED CODE ##################
+
 
     else if (motion == SLAP) {
         oled_face_set(FACE_EXCITED);

@@ -22,8 +22,14 @@ static face_t displayed_face;
 void oled_face_init(void) {}
 void oled_face_set(face_t f) { displayed_face=f; }
 void oled_face_update(void) {}
+// ################## BEGIN AI-GENERATED CODE ##################
+static unsigned overlay_calls;
+// ################## END AI-GENERATED CODE ##################
 static char shown_text[3][16];
 void oled_face_message(const char *a, const char *b, const char *c, uint32_t ms) {
+// ################## BEGIN AI-GENERATED CODE ##################
+ ++overlay_calls;
+// ################## END AI-GENERATED CODE ##################
  (void)ms; const char *l[3]={a,b,c};
  for(int i=0;i<3;++i){ shown_text[i][0]=0; if(l[i]) strncpy(shown_text[i],l[i],15); }
 }
@@ -54,11 +60,15 @@ static void btstack_run_loop_add_timer(btstack_timer_source_t *t) { (void)t; }
 static void btstack_run_loop_set_timer_handler(btstack_timer_source_t *t, void (*f)(btstack_timer_source_t*)) { (void)t; (void)f; }
 static void btstack_run_loop_execute(void) {}
 enum { CONTROLLER_TYPE_XBoxOneController=32, UNI_CONTROLLER_CLASS_GAMEPAD=1,
-       UNI_HID_DEVICE_TYPE_GAMEPAD=1, BUTTON_A=1, BUTTON_B=2, BUTTON_X=4, BUTTON_Y=8, BUTTON_SHOULDER_R=128 };
+       UNI_HID_DEVICE_TYPE_GAMEPAD=1, BUTTON_A=1, BUTTON_B=2, BUTTON_X=4, BUTTON_Y=8, BUTTON_SHOULDER_R=128, BUTTON_SHOULDER_L=16 };
 typedef enum { UNI_ERROR_SUCCESS, UNI_ERROR_INVALID_CONTROLLER } uni_error_t;
 typedef enum { UNI_PLATFORM_OOB_GAMEPAD_SYSTEM_BUTTON, UNI_PLATFORM_OOB_BLUETOOTH_ENABLED } uni_platform_oob_event_t;
 typedef struct { int controller_type; bool virtual_device; } uni_hid_device_t;
-typedef struct { int32_t axis_x, axis_y; uint16_t buttons; } uni_gamepad_t;
+// ################## BEGIN AI-GENERATED CODE ##################
+enum { DPAD_UP=1,DPAD_DOWN=2,DPAD_RIGHT=4,DPAD_LEFT=8 };
+typedef struct { int32_t axis_x, axis_y; uint16_t buttons; uint8_t dpad; } uni_gamepad_t;
+// ################## END AI-GENERATED CODE ##################
+
 typedef struct { int klass; uni_gamepad_t gamepad; } uni_controller_t;
 struct uni_platform {
  const char *name;
@@ -102,6 +112,12 @@ static void report(int x, int y, unsigned buttons) {
                          .gamepad={.axis_x=x, .axis_y=y, .buttons=buttons}};
  controller_data(&xbox, &ctl);
 }
+// ################## BEGIN AI-GENERATED CODE ##################
+static void pad(uint8_t dpad) {
+ uni_controller_t ctl={.klass=UNI_CONTROLLER_CLASS_GAMEPAD,.gamepad={.dpad=dpad}};
+ controller_data(&xbox,&ctl);
+}
+// ################## END AI-GENERATED CODE ##################
 static void send(const char *s) { char b[80]; strcpy(b,s); command(b); }
 static void tick(uint32_t t) { fake_ms=t; motion_update(); servo_startup_update(); }
 int main(void) {
@@ -280,12 +296,16 @@ int main(void) {
  HEAR(LINK_FORWARD,false,250,-85); assert(follow_mode==FOLLOW_ASLEEP && motion==SPLAY);
  for(int i=0;i<10;++i){t+=100;HEAR(LINK_SLAP,false,250,-85);}
  assert(follow_mode==FOLLOW_ASLEEP && motion==SPLAY && far_slap_reported);
- assert(!strcmp(shown_text[0],"TOO FAR") && !strcmp(shown_text[1],"-85 DBM"));
+// ################## BEGIN AI-GENERATED CODE ##################
+ assert(overlay_calls==0); // RSSI stays off the OLED.
+// ################## END AI-GENERATED CODE ##################
  // Walking closer: the smoothed signal must climb past -60 dBm first.
  t+=100;HEAR(LINK_SLAP,false,250,-45); assert(follow_mode==FOLLOW_ASLEEP && leader_rssi==-75);
  for(int i=0;i<10 && !slapped;++i){t+=100;HEAR(LINK_SLAP,false,250,-45);}
  assert(slapped && follow_mode==FOLLOW_ASLEEP && motion==SPLAY && leader_rssi>=-60);
- assert(!strcmp(shown_text[0],"OUCH"));
+// ################## BEGIN AI-GENERATED CODE ##################
+ assert(overlay_calls==0);
+// ################## END AI-GENERATED CODE ##################
  // Felt the slap, but stays asleep while it goes on...
  for(int i=0;i<10;++i){t+=100;HEAR(LINK_SLAP,false,250,-45);fake_ms=t;follow_update();}
  assert(follow_mode==FOLLOW_ASLEEP && motion==SPLAY && !slap_ended);
@@ -314,19 +334,19 @@ int main(void) {
  t+=100;HEAR(LINK_STAND,true,400,-90); assert(motion==STAND && dab_active);
  t+=100;HEAR(LINK_LIE,false,400,-90); assert(motion==LIE && !dab_active);
  t+=100;HEAR(LINK_DANCE,false,400,-90); assert(motion==DANCE);
- t+=100;HEAR(LINK_SLAP,false,400,-90); assert(motion==WAVE);
+ t+=100;HEAR(LINK_SLAP,false,400,-90); assert(motion==SLAP);
  // With a delay, each move is copied that much later, in order.
  send("DELAY 600"); assert(mimic_delay_ms==600);
  send("DELAY 9000"); send("DELAY -1"); assert(mimic_delay_ms==600);
- t+=100;HEAR(LINK_FORWARD,false,400,-90); uint32_t seen=t; assert(motion==WAVE && mimic_count==1);
- t+=200;HEAR(LINK_LEFT,false,400,-90); assert(motion==WAVE && mimic_count==2);
+ t+=100;HEAR(LINK_FORWARD,false,400,-90); uint32_t seen=t; assert(motion==SLAP && mimic_count==1);
+ t+=200;HEAR(LINK_LEFT,false,400,-90); assert(motion==SLAP && mimic_count==2);
  t+=100;HEAR(LINK_LEFT,false,400,-90); assert(mimic_count==2); // repeats are not new moves
- fake_ms=seen+599; follow_update(); assert(motion==WAVE);
+ fake_ms=seen+599; follow_update(); assert(motion==SLAP);
  fake_ms=seen+600; follow_update(); assert(motion==FORWARD && mimic_count==1);
  fake_ms=seen+799; follow_update(); assert(motion==FORWARD);
  fake_ms=seen+800; follow_update(); assert(motion==LEFT && mimic_count==0);
  t=fake_ms; HEAR(LINK_STAND,true,400,-90); fake_ms=t+600; follow_update(); assert(motion==STAND && dab_active);
- t=fake_ms; HEAR(LINK_SLAP,false,400,-90); fake_ms=t+600; follow_update(); assert(motion==WAVE);
+ t=fake_ms; HEAR(LINK_SLAP,false,400,-90); fake_ms=t+600; follow_update(); assert(motion==SLAP);
  // Queue overflow keeps the oldest moves and the newest one.
  for(int i=0;i<MIMIC_QUEUE+3;++i){t+=10;HEAR(i%2?LINK_LEFT:LINK_RIGHT,false,400,-90);}
  assert(mimic_count==MIMIC_QUEUE);
@@ -334,16 +354,18 @@ int main(void) {
  // A move already waiting keeps its time when the delay changes.
  t=fake_ms; HEAR(LINK_FORWARD,false,400,-90); assert(mimic_count==1);
  send("DELAY 0"); fake_ms=t+600; follow_update(); assert(motion==FORWARD);
- t=fake_ms; HEAR(LINK_SLAP,false,400,-90); assert(motion==WAVE); // delay 0: instant
+ t=fake_ms; HEAR(LINK_SLAP,false,400,-90); assert(motion==SLAP); // delay 0: instant
  // A controller connecting or dropping does not interrupt following.
- controller_disconnected(&xbox); assert(motion==WAVE && follow_mode==FOLLOW_ON);
+ controller_disconnected(&xbox); assert(motion==SLAP && follow_mode==FOLLOW_ON);
  fake_ms=t; update_robot_face(); assert(displayed_face==FACE_EXCITED); // wave face, not sad
- assert(controller_ready(&xbox)==UNI_ERROR_SUCCESS); assert(motion==WAVE);
+ assert(controller_ready(&xbox)==UNI_ERROR_SUCCESS); assert(motion==SLAP);
  // Leader silent for 7 s: back to sleep, and the face says why.
  fake_ms=t+LEADER_TIMEOUT_MS-1; follow_update(); assert(follow_mode==FOLLOW_ON);
  fake_ms=t+LEADER_TIMEOUT_MS; follow_update(); assert(follow_mode==FOLLOW_ASLEEP && motion==SPLAY);
  assert(LEADER_TIMEOUT_MS==7000u && !strcmp(sleep_reason,"lost the leader's signal for 7 s"));
- assert(!strcmp(shown_text[0],"LOST") && !strcmp(shown_text[1],"LEADER"));
+// ################## BEGIN AI-GENERATED CODE ##################
+ assert(overlay_calls==0); // Lost-leader handling keeps the face visible.
+// ################## END AI-GENERATED CODE ##################
  // B wakes by hand; while manual, even a close slap is ignored.
  t=fake_ms;
  report(0,0,0);report(0,0,0);report(0,0,BUTTON_B); assert(follow_mode==FOLLOW_OFF && motion==STAND);
@@ -382,6 +404,103 @@ int main(void) {
  send("STATUS");
  send("LIE"); assert(follow_mode==FOLLOW_OFF && motion==LIE && mimic_count==0);
  fake_ms=t+1000; follow_update(); assert(motion==LIE);
+// ################## BEGIN AI-GENERATED CODE ##################
+ // All four sequences complete with interpolation and exactly the leader's timings.
+ const char *commands[]={"SCISSOR","DRAGWALK","SNOWANGEL","CRABRAVE"};
+ const link_move_t wire_moves[]={LINK_SCISSOR,LINK_DRAGWALK,LINK_SNOWANGEL,LINK_CRABRAVE};
+ assert(LINK_HOLD==0 && LINK_SLAP==8 && LINK_SCISSOR==9); // Stable wire IDs.
+ for(int m=0;m<4;++m){
+  send(commands[m]);assert(motion==(motion_t)(SCISSOR+m) && follow_mode==FOLLOW_OFF);
+// ################## BEGIN AI-GENERATED CODE ##################
+  // The initial targets must be the requested pose, never the old dance pose.
+  for(int i=0;i<8;++i)
+   assert(target[i]==angle_pulse(i,custom_sequences[m].entry[i]));
+// ################## END AI-GENERATED CODE ##################
+  for(int k=0;k<180 && custom_step<0;++k)tick(fake_ms+20);
+  assert(custom_step==0);
+  const pose_sequence_t *seq=&custom_sequences[m];uint32_t began=fake_ms;
+  for(uint f=0;f<seq->frame_count*seq->cycles;++f){
+   const pose_frame_t *pose=&seq->frames[f%seq->frame_count];
+   uint32_t started=custom_started;uint from[8];memcpy(from,custom_from,sizeof(from));
+   uint32_t half=pose->duration_ms/2;tick(started+half);
+   for(int i=0;i<8;++i){
+    int delta=(int)angle_pulse(i,pose->angles[i])-(int)from[i];
+    assert(servos[i].pulse_us==(uint)((int)from[i]+(int)((int64_t)delta*half/pose->duration_ms)));
+    assert(servos[i].pulse_us>=servos[i].min_us && servos[i].pulse_us<=servos[i].max_us);
+   }
+   tick(started+pose->duration_ms);
+   for(int i=0;i<8;++i)assert(servos[i].pulse_us==angle_pulse(i,pose->angles[i]));
+  }
+  assert(motion==STAND);
+  if(m==3)assert(fake_ms-began==4160);
+// ################## BEGIN AI-GENERATED CODE ##################
+  for(int i=0;i<8;++i)assert(target[i]==angle_pulse(i,stand_angles[i]));
+  for(int k=0;k<100;++k)tick(fake_ms+20);
+  for(int i=0;i<8;++i)assert(servos[i].pulse_us==angle_pulse(i,stand_angles[i]));
+// ################## END AI-GENERATED CODE ##################
+  send(commands[m]);tick(fake_ms+20);send("STOP");
+  uint held[8];for(int i=0;i<8;++i)held[i]=servos[i].pulse_us;
+  tick(fake_ms+500);for(int i=0;i<8;++i)assert(servos[i].pulse_us==held[i]);
+  // New commands pass through the real BLE packet decoder and delay queue.
+  send("FOLLOW");send("DELAY 500");
+  t=fake_ms;HEAR(LINK_STAND,false,250,-40);fake_ms=t+500;follow_update();
+  t=fake_ms;pk=(link_packet_t){wire_moves[m],false,250};link_encode(adv,&pk);
+  assert(link_decode(adv,LINK_ADV_LEN,&got) && got.move==wire_moves[m]);
+  fake_adv=adv;fake_adv_len=LINK_ADV_LEN;fake_rssi=(uint8_t)(int8_t)-40;
+  uint8_t evt[1]={GAP_EVENT_ADVERTISING_REPORT};
+  link_packet_handler(HCI_EVENT_PACKET,0,evt,1);
+  assert(mimic_count==1 && motion==STAND);
+  fake_ms=t+499;follow_update();assert(motion==STAND);
+  fake_ms=t+500;follow_update();assert(motion==(motion_t)(SCISSOR+m));
+// ################## BEGIN AI-GENERATED CODE ##################
+  for(int i=0;i<8;++i)
+   assert(target[i]==angle_pulse(i,custom_sequences[m].entry[i]));
+// ################## END AI-GENERATED CODE ##################
+  t=fake_ms;HEAR(wire_moves[m],false,250,-40);assert(!mimic_count); // No restart.
+  t+=20;HEAR(LINK_HOLD,false,250,-40);fake_ms=t+500;follow_update();assert(motion==HOLD);
+ }
+ // A remains wave, B remains sleep/wake; new D-pad controls only take over on press.
+ send("STAND");report(0,0,0);pad(DPAD_UP);assert(motion==SCISSOR && follow_mode==FOLLOW_OFF);
+ tick(fake_ms+20);int step=custom_step;
+ pad(DPAD_UP);assert(custom_step==step);
+ pad(0);pad(DPAD_UP);assert(motion==STAND);
+ pad(0);pad(DPAD_LEFT);assert(motion==DRAGWALK);
+ pad(0);pad(DPAD_RIGHT);assert(motion==SNOWANGEL);
+ pad(0);pad(DPAD_DOWN);assert(motion==CRABRAVE);
+ pad(0);report(500,0,0);assert(motion==RIGHT);
+ report(0,0,0);report(0,0,BUTTON_SHOULDER_L);assert(motion==SLAP);
+ report(0,0,0);report(0,0,BUTTON_SHOULDER_L);assert(motion==STAND);
+ send("SLAP");for(int k=0;k<180 && dance_step<0;++k)tick(fake_ms+20);
+ for(int f=0;f<SLAP_CYCLES*2;++f){tick(next_frame);assert(motion==SLAP);}
+ tick(next_frame);assert(motion==STAND);
+ send("CRABRAVE");controller_event(UNI_PLATFORM_OOB_GAMEPAD_SYSTEM_BUTTON,&xbox);
+ tick(fake_ms+300);assert(motion==HOLD);
+ send("CRABRAVE");send("OFF");tick(fake_ms+300);
+ for(int i=0;i<8;++i)assert(!servos[i].pulse_us && !pending_pulse[i]);
+ send("CRABRAVE");controller_disconnected(&xbox);tick(fake_ms+300);assert(motion==HOLD);
+ assert(overlay_calls==0);
+// ################## BEGIN AI-GENERATED CODE ##################
+ // Every wire command must select its own initial stance, even from a dance.
+ static const int flat[8]={90,90,90,90,90,90,90,90};
+ struct {link_move_t wire; motion_t mode; const int *entry;} poses[]={
+  {LINK_STAND,STAND,stand_angles},{LINK_LIE,LIE,flat},
+  {LINK_DANCE,DANCE,dance_start_angles},{LINK_SLAP,SLAP,slap_start_angles},
+  {LINK_FORWARD,FORWARD,stand_angles},{LINK_BACKWARD,BACKWARD,stand_angles},
+  {LINK_LEFT,LEFT,stand_angles},{LINK_RIGHT,RIGHT,stand_angles},
+  {LINK_SCISSOR,SCISSOR,scissor_entry},{LINK_DRAGWALK,DRAGWALK,drag_entry},
+  {LINK_SNOWANGEL,SNOWANGEL,snow_entry},{LINK_CRABRAVE,CRABRAVE,stand_angles}};
+ for(unsigned m=0;m<sizeof(poses)/sizeof(poses[0]);++m){
+  start_motion(poses[m].mode==DANCE ? LIE : DANCE);
+  mimic(poses[m].wire);assert(motion==poses[m].mode);
+  for(int i=0;i<8;++i)assert(target[i]==angle_pulse(i,poses[m].entry[i]));
+ }
+ start_motion(WAVE);for(int i=0;i<8;++i)assert(target[i]==angle_pulse(i,wave_start_angles[i]));
+ start_motion(SPLAY);for(int i=0;i<8;++i)assert(target[i]==angle_pulse(i,splay_angles[i]));
+ stop_motion();
+ puts("PASS: all 12 leader-command entry stances plus follower wave/splay, and full custom return-to-stand");
+// ################## END AI-GENERATED CODE ##################
+ puts("PASS: follower custom motion parity, interpolation, cycles, BLE decode, delayed copying, cancellation, controls and no OLED debug");
+// ################## END AI-GENERATED CODE ##################
  puts("PASS: follower sleep, slap-to-wake by signal strength after a delay, delayed mimicking, leader timeout, manual takeover");
  puts("PASS: staggered activation and cancellation, joystick mapping, neutral arming, gait phases, steering, center-to-stand, X toggle, A wave, B splay, wake-and-walk, stop, disconnect, serial override and pairing");
 }

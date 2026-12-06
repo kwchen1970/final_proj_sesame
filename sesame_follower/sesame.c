@@ -179,7 +179,108 @@ static const int splay_angles[SERVO_COUNT] = {
     170, 90, 10, 90, 90, 90, 90, 90
 };
 
-static int dance_step; // Shared by dance and wave sequences.
+// ################## BEGIN AI-GENERATED CODE ##################
+// Slap: the wake-up gesture for the follower. Raise the front-right leg and
+// swat it twice. Assumes R1/R3 are the FRONT right hip/leg; R3 180 = leg
+// down, lower = raised; R1 increasing swings that leg toward the front.
+#define SLAP_FRAME_MS 150u
+#define SLAP_CYCLES 2
+
+static const int slap_start_angles[SERVO_COUNT] = {
+    150, 45, 45, 135, 0, 60, 0, 180
+};
+
+static const int slap_frames[2][SERVO_COUNT] = {
+    {175, -1, -1, -1, -1, 45, -1, -1},
+    {115, -1, -1, -1, -1, 75, -1, -1}
+};
+
+// ################## END AI-GENERATED CODE ##################
+
+// ################## BEGIN AI-GENERATED CODE ##################
+// New motions use the OLED end as front: R2/R4 and L2/L4.
+// Rear legs are R1/R3 and L1/L3. Array order: R1,R2,L1,L2,R4,R3,L3,L4.
+// Tune endpoints in these tables, durations below, and cycle counts here.
+#define SCISSOR_MS 500u
+#define SCISSOR_CYCLES 5u
+#define DRAG_LIFT_MS 150u
+#define DRAG_SWING_MS 400u
+#define DRAG_CYCLES 5u
+#define SNOW_ANGEL_MS 600u
+#define SNOW_ANGEL_CYCLES 5u
+
+typedef struct {
+    int angles[SERVO_COUNT];
+    uint32_t duration_ms;
+} pose_frame_t;
+typedef struct {
+    const int *entry;
+    const pose_frame_t *frames;
+    uint frame_count, cycles;
+} pose_sequence_t;
+
+static const int scissor_entry[] = {170,45,10,135,0,90,90,180};
+static const pose_frame_t scissor_frames[] = {
+    {{90,45,90,135,0,90,90,180}, SCISSOR_MS},
+    {{170,45,10,135,0,90,90,180}, SCISSOR_MS},
+};
+static const int drag_entry[] = {170,45,10,135,0,90,90,180};
+static const pose_frame_t drag_frames[] = {
+    {{170,45,10,135,10,90,90,145}, DRAG_LIFT_MS},
+    // L2 decreases while L4 is lifted; grounded R2 decreases to push.
+    {{90,20,90,110,10,90,90,145}, DRAG_SWING_MS},
+    {{90,20,90,110,10,90,90,175}, DRAG_LIFT_MS},
+    {{90,20,90,110,35,90,90,175}, DRAG_LIFT_MS},
+    // R2 increases while R4 is lifted; grounded L2 increases to push.
+    // Corrected R2's supplied 70->20 order to match the existing forward gait.
+    {{170,70,10,160,35,90,90,175}, DRAG_SWING_MS},
+    {{170,70,10,160,5,90,90,175}, DRAG_LIFT_MS},
+};
+static const int snow_entry[] = {170,10,10,170,90,90,90,90};
+static const pose_frame_t snow_frames[] = {
+    {{90,90,90,90,90,90,90,90}, SNOW_ANGEL_MS},
+    {{170,10,10,170,90,90,90,90}, SNOW_ANGEL_MS},
+};
+// ################## BEGIN AI-GENERATED CODE ##################
+// Displacements from straight-down, NOT relative to CRAB_EXTENDED_DEG.
+// For first hardware tests, set CRAB_CROUCH_DEG to 30 or 40.
+#define CRAB_CROUCH_DEG 70
+#define CRAB_EXTENDED_DEG 5
+#define CRAB_LEAN_MS 180u
+#define CRAB_BOUNCE_MS 80u
+#define CRAB_CYCLES 8u
+_Static_assert(CRAB_EXTENDED_DEG >= 0 && CRAB_EXTENDED_DEG <= CRAB_CROUCH_DEG &&
+               CRAB_CROUCH_DEG <= 90, "Crab angles must satisfy 0 <= extended <= crouch <= 90");
+_Static_assert(CRAB_LEAN_MS > 0 && CRAB_BOUNCE_MS > 0 && CRAB_CYCLES > 0,
+               "Crab phase durations and repetition count must be positive");
+// Horizontal joints never sweep: lean/bounce uses only vertical joints.
+// Mirror around 90: R4/L3 extend at 0, R3/L4 extend at 180.
+static const pose_frame_t crab_rave_frames[] = {
+    {{135,45,45,135,CRAB_EXTENDED_DEG,180-CRAB_EXTENDED_DEG,
+                    CRAB_CROUCH_DEG,180-CRAB_CROUCH_DEG}, CRAB_LEAN_MS},
+    {{135,45,45,135,CRAB_EXTENDED_DEG,180-CRAB_EXTENDED_DEG,
+                    CRAB_EXTENDED_DEG,180-CRAB_EXTENDED_DEG}, CRAB_BOUNCE_MS},
+    {{135,45,45,135,CRAB_CROUCH_DEG,180-CRAB_CROUCH_DEG,
+                    CRAB_EXTENDED_DEG,180-CRAB_EXTENDED_DEG}, CRAB_LEAN_MS},
+    {{135,45,45,135,CRAB_EXTENDED_DEG,180-CRAB_EXTENDED_DEG,
+                    CRAB_EXTENDED_DEG,180-CRAB_EXTENDED_DEG}, CRAB_BOUNCE_MS},
+};
+// ################## END AI-GENERATED CODE ##################
+
+static const pose_sequence_t custom_sequences[] = {
+    {scissor_entry, scissor_frames, 2, SCISSOR_CYCLES},
+    {drag_entry, drag_frames, 6, DRAG_CYCLES},
+    {snow_entry, snow_frames, 2, SNOW_ANGEL_CYCLES},
+// ################## BEGIN AI-GENERATED CODE ##################
+    {stand_angles, crab_rave_frames, 4, CRAB_CYCLES},
+// ################## END AI-GENERATED CODE ##################
+};
+static int custom_step;
+static uint32_t custom_started;
+static uint custom_from[SERVO_COUNT];
+// ################## END AI-GENERATED CODE ##################
+
+static int dance_step; // Shared by dance, wave and slap sequences.
 
 typedef enum {
     HOLD,
@@ -188,6 +289,13 @@ typedef enum {
     DANCE,
     WAVE,
     SPLAY,
+// ################## BEGIN AI-GENERATED CODE ##################
+    SLAP,
+    SCISSOR,
+    DRAGWALK,
+    SNOWANGEL,
+    CRABRAVE,
+// ################## END AI-GENERATED CODE ##################
     FORWARD,
     BACKWARD,
     LEFT,
@@ -203,6 +311,13 @@ static const char *motion_names[] = {
     "dance",
     "wave",
     "splay",
+// ################## BEGIN AI-GENERATED CODE ##################
+    "slap",
+    "scissor",
+    "dragwalk",
+    "snowangel",
+    "crabrave",
+// ################## END AI-GENERATED CODE ##################
     "forward",
     "backward",
     "left",
@@ -215,6 +330,10 @@ static uint target[SERVO_COUNT];
 static uni_hid_device_t *controller;
 static bool controller_armed;
 static uint16_t previous_buttons;
+// ################## BEGIN AI-GENERATED CODE ##################
+static uint8_t previous_dpad;
+// ################## END AI-GENERATED CODE ##################
+
 static motion_t stick_motion = HOLD;
 static bool dab_active = false;
 
@@ -261,6 +380,10 @@ static void start_motion(motion_t requested) {
 
 
     dance_step = -1;
+// ################## BEGIN AI-GENERATED CODE ##################
+    custom_step = -1;
+// ################## END AI-GENERATED CODE ##################
+
 
     for (int i = 0; i < SERVO_COUNT; ++i) {
         int angle;
@@ -268,9 +391,22 @@ static void start_motion(motion_t requested) {
         if (motion == LIE) {
             angle = 90;
         }
-        else if (motion == DANCE) {
+    // ################## BEGIN AI-GENERATED CODE ##################
+    // Only the original dance uses dance_start_angles. Custom poses below
+    // must enter their own stance directly, not pass through this pose.
+    else if (motion == DANCE) {
+// ################## END AI-GENERATED CODE ##################
+
             angle = dance_start_angles[i];
         }
+// ################## BEGIN AI-GENERATED CODE ##################
+        else if (motion == SLAP) {
+            angle = slap_start_angles[i];
+        }
+        else if (motion >= SCISSOR && motion <= CRABRAVE) {
+            angle = custom_sequences[motion - SCISSOR].entry[i];
+        }
+// ################## END AI-GENERATED CODE ##################
         else if (motion == WAVE) {
             angle = wave_start_angles[i];
         }
@@ -294,6 +430,46 @@ static void start_motion(motion_t requested) {
             break;
         }
 }
+
+// ################## BEGIN AI-GENERATED CODE ##################
+// Same entry point style as the supplied Sesame functions, without blocking.
+static void runScissorPose(void) { start_motion(SCISSOR); }
+static void runDragWalkPose(void) { start_motion(DRAGWALK); }
+static void runSnowAngelPose(void) { start_motion(SNOWANGEL); }
+static void runCrabRavePose(void) { start_motion(CRABRAVE); }
+
+static void custom_begin_frame(uint32_t now) {
+    const pose_sequence_t *seq = &custom_sequences[motion - SCISSOR];
+    const pose_frame_t *frame = &seq->frames[custom_step % seq->frame_count];
+    custom_started = now;
+    for (int i = 0; i < SERVO_COUNT; ++i) {
+        custom_from[i] = servos[i].pulse_us;
+        target[i] = angle_pulse(i, frame->angles[i]);
+    }
+}
+
+// Interpolate each timed phase instead of jumping the full 80-degree sweep.
+// Entry uses the existing slew limit and staggered activation. Phase timing
+// is independent of Bluetooth packets, serial input, and OLED transfers.
+static void custom_update(uint32_t now) {
+    const pose_sequence_t *seq = &custom_sequences[motion - SCISSOR];
+    const pose_frame_t *frame = &seq->frames[custom_step % seq->frame_count];
+    uint32_t elapsed = now - custom_started;
+    if (elapsed > frame->duration_ms) elapsed = frame->duration_ms;
+    for (int i = 0; i < SERVO_COUNT; ++i) {
+        int32_t delta = (int32_t)target[i] - (int32_t)custom_from[i];
+        int32_t pulse = (int32_t)custom_from[i] +
+            (int32_t)((int64_t)delta * elapsed / frame->duration_ms);
+        set_pulse(&servos[i], (uint)pulse);
+    }
+    if (elapsed == frame->duration_ms) {
+        if (++custom_step >= (int)(seq->frame_count * seq->cycles)) {
+            start_motion(STAND);
+            puts("Custom motion complete; returning to stand.");
+        } else custom_begin_frame(now);
+    }
+}
+// ################## END AI-GENERATED CODE ##################
 
 // ---- Follow the leader (see sesame_link.h) ----
 // Boots asleep in the splay pose. A leader that comes close (strong signal)
@@ -387,7 +563,11 @@ static void mimic(link_move_t move) {
         [LINK_LIE] = LIE,           [LINK_DANCE] = DANCE,
         [LINK_FORWARD] = FORWARD,   [LINK_BACKWARD] = BACKWARD,
         [LINK_LEFT] = LEFT,         [LINK_RIGHT] = RIGHT,
-        [LINK_SLAP] = WAVE,         // No slap move here: wave back instead.
+// ################## BEGIN AI-GENERATED CODE ##################
+        [LINK_SLAP] = SLAP,
+        [LINK_SCISSOR] = SCISSOR,   [LINK_DRAGWALK] = DRAGWALK,
+        [LINK_SNOWANGEL] = SNOWANGEL, [LINK_CRABRAVE] = CRABRAVE,
+// ################## END AI-GENERATED CODE ##################
     };
     if (move == LINK_HOLD) {
         stop_motion();
@@ -432,9 +612,11 @@ static void leader_heard(const link_packet_t *p, int rssi, uint32_t now) {
                 if (!far_slap_reported) {
                     printf("Leader slapped at %d dBm: too far (wakes at %d dBm).\n",
                            leader_rssi, wake_rssi);
-                    char dbm[12];
-                    snprintf(dbm, sizeof(dbm), "%d DBM", leader_rssi);
-                    oled_face_message("TOO FAR", dbm, NULL, MESSAGE_MS);
+
+// ################## BEGIN AI-GENERATED CODE ##################
+                    // OLED stays on the face; RSSI diagnostics remain on USB serial.
+// ################## END AI-GENERATED CODE ##################
+
                 }
                 far_slap_reported = true;
                 return;
@@ -442,9 +624,11 @@ static void leader_heard(const link_packet_t *p, int rssi, uint32_t now) {
             slapped = true;
             printf("Slapped (leader at %d dBm). Waking %u s after the slap ends.\n",
                    leader_rssi, WAKE_DELAY_MS / 1000u);
-            char dbm[12];
-            snprintf(dbm, sizeof(dbm), "%d DBM", leader_rssi);
-            oled_face_message("OUCH", dbm, NULL, MESSAGE_MS);
+
+// ################## BEGIN AI-GENERATED CODE ##################
+            // OLED stays on the face; RSSI diagnostics remain on USB serial.
+// ################## END AI-GENERATED CODE ##################
+
         }
         slap_ended = false; // Still slapping (or slapping again): restart the wait.
         return;
@@ -487,7 +671,11 @@ static void follow_update(void) {
         printf("Lost the leader: nothing heard for %lu ms.\n",
                (unsigned long)(now - leader_last_ms));
         fall_asleep("lost the leader's signal for 7 s");
-        oled_face_message("LOST", "LEADER", NULL, MESSAGE_MS);
+
+// ################## BEGIN AI-GENERATED CODE ##################
+        // Keep the sleeping face visible after losing the leader.
+// ################## END AI-GENERATED CODE ##################
+
         return;
     }
     if (follow_mode == FOLLOW_ON)
@@ -562,6 +750,10 @@ static uni_error_t controller_ready(uni_hid_device_t *d) {
         return UNI_ERROR_INVALID_CONTROLLER;
     controller = d;
     previous_buttons = 0;
+// ################## BEGIN AI-GENERATED CODE ##################
+    previous_dpad = 0;
+// ################## END AI-GENERATED CODE ##################
+
     controller_release();
     // A connection must not resume an old serial or walking command.
     // Sleeping or following the leader carries on.
@@ -575,6 +767,10 @@ static void controller_disconnected(uni_hid_device_t *d) {
     if (d != controller) return;
     controller = NULL;
     previous_buttons = 0;
+// ################## BEGIN AI-GENERATED CODE ##################
+    previous_dpad = 0;
+// ################## END AI-GENERATED CODE ##################
+
     controller_release();
     if (follow_mode == FOLLOW_OFF) {
         stop_motion();
@@ -614,6 +810,12 @@ static void controller_data(uni_hid_device_t *d,
     bool rb_pressed = (gp->buttons & BUTTON_SHOULDER_R) &&
                   !(previous_buttons & BUTTON_SHOULDER_R);
 
+// ################## BEGIN AI-GENERATED CODE ##################
+    bool lb_pressed = (gp->buttons & BUTTON_SHOULDER_L) &&
+                      !(previous_buttons & BUTTON_SHOULDER_L);
+    uint8_t dpad_pressed = gp->dpad & (uint8_t)~previous_dpad;
+    previous_dpad = gp->dpad;
+// ################## END AI-GENERATED CODE ##################
     previous_buttons = gp->buttons;
 
     motion_t requested = joystick_motion(
@@ -682,6 +884,32 @@ static void controller_data(uni_hid_device_t *d,
     }
 
     // ################## END AI-GENERATED CODE ##################
+
+// ################## BEGIN AI-GENERATED CODE ##################
+    // Existing A wave and B sleep/wake controls are preserved.
+    if (lb_pressed) {
+        manual_takeover();
+        start_motion(motion == SLAP ? STAND : SLAP);
+        stick_motion = HOLD;
+        controller_armed = requested == HOLD;
+        return;
+    }
+    if (dpad_pressed & (DPAD_UP | DPAD_LEFT | DPAD_RIGHT | DPAD_DOWN)) {
+        manual_takeover();
+        motion_t chosen = (dpad_pressed & DPAD_UP) ? SCISSOR :
+                          (dpad_pressed & DPAD_LEFT) ? DRAGWALK :
+                          (dpad_pressed & DPAD_RIGHT) ? SNOWANGEL : CRABRAVE;
+        if (motion == chosen) start_motion(STAND);
+        else if (chosen == SCISSOR) runScissorPose();
+        else if (chosen == DRAGWALK) runDragWalkPose();
+        else if (chosen == SNOWANGEL) runSnowAngelPose();
+        else runCrabRavePose();
+        stick_motion = HOLD;
+        controller_armed = requested == HOLD;
+        return;
+    }
+    if (gp->dpad & (DPAD_UP | DPAD_LEFT | DPAD_RIGHT | DPAD_DOWN)) return;
+// ################## END AI-GENERATED CODE ##################
 
     // X: toggle between lying down and standing.
     if (x_pressed) {
@@ -753,24 +981,35 @@ static void motion_update(void) {
     next_tick = now + TICK_MS;
     if (motion == HOLD) return;
 
-    if ((motion == DANCE || motion == WAVE) && dance_step >= 0) {
+// ################## BEGIN AI-GENERATED CODE ##################
+    if (motion >= SCISSOR && motion <= CRABRAVE && custom_step >= 0) {
+        custom_update(now);
+        return;
+    }
+// ################## END AI-GENERATED CODE ##################
+    if ((motion == DANCE || motion == WAVE || motion == SLAP) && dance_step >= 0) {
         bool wave = motion == WAVE;
-        uint frame_ms = wave ? WAVE_FRAME_MS : DANCE_FRAME_MS;
+// ################## BEGIN AI-GENERATED CODE ##################
+        bool slap = motion == SLAP;
+        uint frame_ms = slap ? SLAP_FRAME_MS : wave ? WAVE_FRAME_MS : DANCE_FRAME_MS;
+// ################## END AI-GENERATED CODE ##################
 
         // Wait until the next frame is due.
         if ((int32_t)(now - next_frame) < 0)
             return;
 
         // Fixed number of cycles, two frames per cycle.
-        if (dance_step >= (wave ? WAVE_CYCLES : DANCE_CYCLES) * 2) {
+        if (dance_step >= (slap ? SLAP_CYCLES : wave ? WAVE_CYCLES : DANCE_CYCLES) * 2) {
             start_motion(STAND);
-            puts(wave ? "Wave complete!" : "Dance complete!");
+            puts(slap ? "Slap complete!" : wave ? "Wave complete!" : "Dance complete!");
             return;
         }
 
         // Alternate between frame 0 and frame 1.
-        apply_frame(wave ? wave_frames[dance_step % 2]
-                         : dance_frames[dance_step % 2]);
+// ################## BEGIN AI-GENERATED CODE ##################
+        apply_frame(slap ? slap_frames[dance_step % 2] :
+                    wave ? wave_frames[dance_step % 2] : dance_frames[dance_step % 2]);
+// ################## END AI-GENERATED CODE ##################
 
         dance_step++;
 
@@ -806,9 +1045,16 @@ static void motion_update(void) {
         if (servos[i].pulse_us != target[i]) settled = false;
     }
 
-    if ((motion == DANCE || motion == WAVE) && settled && dance_step == -1) {
+// ################## BEGIN AI-GENERATED CODE ##################
+    if (motion >= SCISSOR && motion <= CRABRAVE && settled && custom_step == -1) {
+        custom_step = 0;
+        custom_begin_frame(now);
+        return;
+    }
+// ################## END AI-GENERATED CODE ##################
+    if ((motion == DANCE || motion == WAVE || motion == SLAP) && settled && dance_step == -1) {
         dance_step = 0;
-        next_frame = now + (motion == WAVE ? WAVE_FRAME_MS : DANCE_FRAME_MS);
+        next_frame = now + (motion == SLAP ? SLAP_FRAME_MS : motion == WAVE ? WAVE_FRAME_MS : DANCE_FRAME_MS);
         return;
     }
     if (motion >= FORWARD && settled && (int32_t)(now - next_frame) >= 0) {
@@ -845,6 +1091,11 @@ static void help(void) {
          "  stop        freeze current commanded pose, keep holding torque\n"
          "  stand       move gradually to supplied standing pose\n"
          "  lie         move gradually to legs-out pose\n"
+// ################## BEGIN AI-GENERATED CODE ##################
+         "  scissor / dragwalk / snowangel / crabrave / slap  custom motions\n"
+         "D-pad Up: scissor. Left: drag walk. Right: snow angel. Down: Crab Rave.\n"
+         "LB: slap. Same button again cancels to stand; STOP freezes.\n"
+// ################## END AI-GENERATED CODE ##################
          "  sleep       splay and wait for the leader to come close and slap\n"
          "  follow      wake now and copy the leader (no slap needed)\n"
          "  near -60    signal strength (dBm) that counts as close; -100..-20\n"
@@ -961,11 +1212,14 @@ static void command(char *line) {
         }
 
         const char *names[] = {
-            "STAND", "LIE", "DANCE", "WAVE", "SPLAY", "FORWARD",
+// ################## BEGIN AI-GENERATED CODE ##################
+            "STAND", "LIE", "DANCE", "WAVE", "SPLAY", "SLAP",
+            "SCISSOR", "DRAGWALK", "SNOWANGEL", "CRABRAVE", "FORWARD",
+// ################## END AI-GENERATED CODE ##################
             "BACKWARD", "LEFT", "RIGHT"
         };
 
-        for (int m = 0; m < 9; ++m)
+        for (int m = 0; m < (int)(sizeof(names) / sizeof(names[0])); ++m)
             if (!strcmp(args[0], names[m])) {
                 manual_takeover();
                 controller_release();
@@ -1103,7 +1357,12 @@ static void update_robot_face(void) {
         oled_face_set(FACE_DANCE);
     }
 
-    else if (motion == WAVE) {
+// ################## BEGIN AI-GENERATED CODE ##################
+    else if (motion == DRAGWALK) {
+        oled_face_set(FACE_WALK);
+    }
+    else if (motion == WAVE || motion == SLAP) {
+// ################## END AI-GENERATED CODE ##################
         oled_face_set(FACE_EXCITED);
     }
 
@@ -1151,8 +1410,10 @@ int main(void) {
     // Start asleep in the splay pose. Joints switch on one every 150 ms.
     read_reset_reason();
     printf("Last reset: %s.\n", reset_reason);
-    // Shown on the face so a reboot is visible without a serial monitor.
-    oled_face_message("STARTED", reset_short, NULL, MESSAGE_MS);
+// ################## BEGIN AI-GENERATED CODE ##################
+    // Reset diagnostics stay on USB serial; the OLED always shows its face.
+// ################## END AI-GENERATED CODE ##################
+
     fall_asleep("power-on or reboot");
     uni_platform_set_custom(&xbox_platform);
     uni_init(0, NULL);

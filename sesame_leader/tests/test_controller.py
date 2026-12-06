@@ -52,7 +52,11 @@ enum { CONTROLLER_TYPE_XBoxOneController=32, CONTROLLER_TYPE_PS5Controller=45, U
 typedef enum { UNI_ERROR_SUCCESS, UNI_ERROR_INVALID_CONTROLLER } uni_error_t;
 typedef enum { UNI_PLATFORM_OOB_GAMEPAD_SYSTEM_BUTTON, UNI_PLATFORM_OOB_BLUETOOTH_ENABLED } uni_platform_oob_event_t;
 typedef struct { int controller_type; bool virtual_device; } uni_hid_device_t;
-typedef struct { int32_t axis_x, axis_y; uint16_t buttons; } uni_gamepad_t;
+// ################## BEGIN AI-GENERATED CODE ##################
+enum { DPAD_UP=1, DPAD_DOWN=2, DPAD_RIGHT=4, DPAD_LEFT=8 };
+typedef struct { int32_t axis_x, axis_y; uint16_t buttons; uint8_t dpad; } uni_gamepad_t;
+// ################## END AI-GENERATED CODE ##################
+
 typedef struct { int klass; uni_gamepad_t gamepad; } uni_controller_t;
 struct uni_platform {
  const char *name;
@@ -97,6 +101,12 @@ static void report(int x, int y, unsigned buttons) {
                          .gamepad={.axis_x=x, .axis_y=y, .buttons=buttons}};
  controller_data(&primary, &ctl);
 }
+// ################## BEGIN AI-GENERATED CODE ##################
+static void pad(uint8_t bits) {
+ uni_controller_t ctl={.klass=UNI_CONTROLLER_CLASS_GAMEPAD,.gamepad={.dpad=bits}};
+ controller_data(&primary,&ctl);
+}
+// ################## END AI-GENERATED CODE ##################
 static void send(const char *s) { char b[80]; strcpy(b,s); command(b); }
 static void tick(uint32_t t) { fake_ms=t; motion_update(); servo_startup_update(); }
 int main(int argc, char **argv) {
@@ -280,6 +290,116 @@ int main(int argc, char **argv) {
  send("STAND");report(0,0,0);report(0,0,BUTTON_SHOULDER_R);link_broadcast_update();
  assert(link_decode(adv_data,adv_len,&heard) && heard.move==LINK_STAND && heard.dab);
  send("STOP");link_broadcast_update();assert(link_decode(adv_data,adv_len,&heard) && heard.move==LINK_HOLD);
+// ################## BEGIN AI-GENERATED CODE ##################
+ // Exercise every custom phase and its interpolation, not just its tables.
+ const char *custom_commands[]={"SCISSOR","DRAGWALK","SNOWANGEL"};
+ assert(scissor_frames[0].angles[0]==90 && scissor_frames[1].angles[0]==170);
+ assert(scissor_frames[0].angles[2]==90 && scissor_frames[1].angles[2]==10);
+ assert(drag_frames[1].angles[1]==20 && drag_frames[4].angles[1]==70);
+ for(int m=0;m<3;++m){
+  send(custom_commands[m]);assert(motion==(motion_t)(SCISSOR+m));
+  for(int t=0;t<180 && custom_step<0;++t)tick(fake_ms+20);
+  assert(custom_step==0);
+  const pose_sequence_t *seq=&custom_sequences[m];
+  for(uint i=0;i<8;++i)assert(servos[i].pulse_us==angle_pulse(i,seq->entry[i]));
+  update_robot_face();assert(displayed_face==(m==1 ? FACE_WALK : FACE_DANCE));
+  link_broadcast_update();assert(link_decode(adv_data,adv_len,&heard) && heard.move==(link_move_t)(LINK_SCISSOR+m));
+  for(uint f=0;f<seq->frame_count*seq->cycles;++f){
+   const pose_frame_t *pose=&seq->frames[f%seq->frame_count];
+   uint32_t began=custom_started;uint initial[8];memcpy(initial,custom_from,sizeof(initial));
+   uint32_t half=pose->duration_ms/2;tick(began+half);
+   for(int i=0;i<8;++i){
+    int delta=(int)angle_pulse(i,pose->angles[i])-(int)initial[i];
+    uint expected=(uint)((int)initial[i]+(int)((int64_t)delta*half/pose->duration_ms));
+    assert(servos[i].pulse_us==expected);
+    if(m<2 && (i==5||i==6))assert(expected==1500); // Rear legs stay flat.
+    if(m==2 && i>=4)assert(expected==1500); // All snow-angel legs flat.
+   }
+   tick(began+pose->duration_ms);
+   for(int i=0;i<8;++i)assert(servos[i].pulse_us==angle_pulse(i,pose->angles[i]));
+   if(f+1<seq->frame_count*seq->cycles)assert(custom_step==(int)f+1);
+  }
+  assert(motion==STAND); // Exactly five cycles, then return to stand.
+  send(custom_commands[m]);
+  for(int t=0;t<180 && custom_step<0;++t)tick(fake_ms+20);
+  assert(custom_step==0);tick(custom_started+80);
+  send("STOP");uint frozen[8];
+  for(int i=0;i<8;++i)frozen[i]=servos[i].pulse_us;
+  tick(fake_ms+600);
+  for(int i=0;i<8;++i)assert(servos[i].pulse_us==frozen[i] && !pending_pulse[i]);
+ }
+ // Button edges, same-direction cancellation, and joystick override.
+ report(0,0,0);pad(DPAD_UP);assert(motion==SCISSOR);
+ tick(fake_ms+20);int saved_step=custom_step;uint32_t saved_start=custom_started;
+ pad(DPAD_UP);assert(custom_step==saved_step && custom_started==saved_start);
+ pad(0);pad(DPAD_UP);assert(motion==STAND);
+ pad(0);pad(DPAD_LEFT);assert(motion==DRAGWALK);
+ pad(0);report(500,0,0);assert(motion==RIGHT);
+ report(0,0,0);pad(DPAD_RIGHT);assert(motion==SNOWANGEL);
+ report(0,0,BUTTON_B);assert(motion==HOLD);
+ report(0,0,0);pad(DPAD_LEFT);send("OFF");tick(fake_ms+500);
+ for(int i=0;i<8;++i)assert(!servos[i].pulse_us && !pending_pulse[i]);
+ report(0,0,0);pad(DPAD_RIGHT);controller_disconnected(&primary);tick(fake_ms+500);
+ assert(motion==HOLD);
+// ################## BEGIN AI-GENERATED CODE ##################
+ // Check mirroring and the 4.16-second dance against independent expectations.
+ const int expected_crab[4][8]={
+  {135,45,45,135,5,175,70,110}, {135,45,45,135,5,175,5,175},
+  {135,45,45,135,70,110,5,175}, {135,45,45,135,5,175,5,175}};
+ for(int f=0;f<4;++f)for(int i=0;i<8;++i){
+  assert(crab_rave_frames[f].angles[i]==expected_crab[f][i]);
+  assert(crab_rave_frames[f].angles[i]>=0 && crab_rave_frames[f].angles[i]<=180);
+ }
+ assert(crab_rave_frames[0].angles[4]==crab_rave_frames[2].angles[6]);
+ assert(crab_rave_frames[0].angles[5]==crab_rave_frames[2].angles[7]);
+ assert(controller_ready(&primary)==UNI_ERROR_SUCCESS);
+ send("STAND");for(int t=0;t<180;++t)tick(fake_ms+20);
+ send("CRABRAVE");assert(motion==CRABRAVE);
+ tick(fake_ms+20);assert(custom_step==0);
+ uint32_t dance_began=custom_started;
+ for(uint f=0;f<CRAB_CYCLES*4;++f){
+  const pose_frame_t *pose=&crab_rave_frames[f%4];
+  uint32_t began=custom_started;uint initial[8];memcpy(initial,custom_from,sizeof(initial));
+  uint32_t half=pose->duration_ms/2;tick(began+half);
+  assert(motion==CRABRAVE && custom_step==(int)f);
+  for(int i=0;i<8;++i){
+   int delta=(int)angle_pulse(i,pose->angles[i])-(int)initial[i];
+   assert(servos[i].pulse_us==(uint)((int)initial[i]+(int)((int64_t)delta*half/pose->duration_ms)));
+   if(i<4)assert(servos[i].pulse_us==angle_pulse(i,stand_angles[i]));
+   assert(servos[i].pulse_us>=servos[i].min_us && servos[i].pulse_us<=servos[i].max_us);
+  }
+  tick(began+pose->duration_ms);
+  for(int i=0;i<8;++i)assert(servos[i].pulse_us==angle_pulse(i,pose->angles[i]));
+ }
+ assert(fake_ms-dance_began==4160u && motion==STAND);
+ for(int t=0;t<20;++t)tick(fake_ms+20);
+ for(int i=0;i<8;++i)assert(servos[i].pulse_us==angle_pulse(i,stand_angles[i]));
+ // Interrupt each distinct phase in flight; no stale frame may resume afterward.
+ for(int f=0;f<4;++f){
+  send("CRABRAVE");for(int t=0;t<180 && custom_step<0;++t)tick(fake_ms+20);
+  for(int prior=0;prior<f;++prior)tick(custom_started+crab_rave_frames[prior].duration_ms);
+  tick(custom_started+40);
+  if(f%2)report(0,0,BUTTON_B);else send("STOP");
+  assert(motion==HOLD);uint frozen[8];for(int i=0;i<8;++i)frozen[i]=servos[i].pulse_us;
+  tick(fake_ms+600);for(int i=0;i<8;++i)assert(servos[i].pulse_us==frozen[i]);
+ }
+ report(0,0,0);pad(DPAD_DOWN);assert(motion==CRABRAVE);
+ tick(fake_ms+20);saved_step=custom_step;saved_start=custom_started;
+ pad(DPAD_DOWN);assert(custom_step==saved_step && custom_started==saved_start);
+ pad(0);pad(DPAD_DOWN);assert(motion==STAND);
+ pad(0);pad(DPAD_DOWN);assert(motion==CRABRAVE);
+ link_broadcast_update();assert(link_decode(adv_data,adv_len,&heard) && heard.move==LINK_CRABRAVE);
+ update_robot_face();assert(displayed_face==FACE_DANCE);
+ pad(0);report(500,0,0);assert(motion==RIGHT);
+ send("CRABRAVE");send("FORWARD");assert(motion==FORWARD);
+ send("CRABRAVE");send("OFF");tick(fake_ms+300);
+ for(int i=0;i<8;++i)assert(!servos[i].pulse_us && !pending_pulse[i]);
+ report(0,0,0);pad(DPAD_DOWN);controller_disconnected(&primary);tick(fake_ms+300);
+ assert(motion==HOLD);
+ puts("PASS: Crab Rave mirrors, fixed hips, calibrated pulse bounds, interpolation, 8 cycles / 4160 ms, stand, D-pad and interruption");
+// ################## END AI-GENERATED CODE ##################
+ puts("PASS: all custom endpoints, flat-leg invariants, interpolation, five cycles, D-pad, stop/off/disconnect and link compatibility");
+// ################## END AI-GENERATED CODE ##################
  puts("PASS: LB slap, move broadcast to follower");
  puts("PASS: staggered activation and cancellation, joystick mapping, neutral arming, gait phases, steering, center-to-stand, Square toggle, Triangle dance, R1 dab, wake-and-walk, stop, disconnect, serial override and pairing");
 }

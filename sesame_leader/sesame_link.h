@@ -33,11 +33,20 @@ typedef enum {
     LINK_LEFT,
     LINK_RIGHT,
     LINK_SLAP,      // the leader's wake-up gesture
+// ################## BEGIN AI-GENERATED CODE ##################
+    LINK_SCISSOR,
+    LINK_DRAGWALK,
+    LINK_SNOWANGEL,
+    LINK_CRABRAVE,
+// ################## END AI-GENERATED CODE ##################
     LINK_MOVE_COUNT
 } link_move_t;
 
 static const char *const link_move_names[LINK_MOVE_COUNT] = {
-    "hold", "stand", "lie", "dance", "forward", "backward", "left", "right", "slap"
+    "hold", "stand", "lie", "dance", "forward", "backward", "left", "right", "slap",
+// ################## BEGIN AI-GENERATED CODE ##################
+    "scissor", "dragwalk", "snowangel", "crabrave"
+// ################## END AI-GENERATED CODE ##################
 };
 
 typedef struct {
