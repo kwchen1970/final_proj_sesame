@@ -219,10 +219,12 @@ typedef struct {
     uint frame_count, cycles;
 } pose_sequence_t;
 
-static const int scissor_entry[] = {170,45,10,135,0,90,90,180};
+// Hardware correction: R1/R3 and L1/L3 support the body. The OTHER
+// pair, R2/R4 and L2/L4, lies flat and sweeps. Mirrored closed angles 10/170.
+static const int scissor_entry[] = {135,10,45,170,90,180,0,90};
 static const pose_frame_t scissor_frames[] = {
-    {{90,45,90,135,0,90,90,180}, SCISSOR_MS},
-    {{170,45,10,135,0,90,90,180}, SCISSOR_MS},
+    {{135,90,45,90,90,180,0,90}, SCISSOR_MS},
+    {{135,10,45,170,90,180,0,90}, SCISSOR_MS},
 };
 static const int drag_entry[] = {170,45,10,135,0,90,90,180};
 static const pose_frame_t drag_frames[] = {
@@ -564,7 +566,7 @@ static void mimic(link_move_t move) {
         [LINK_FORWARD] = FORWARD,   [LINK_BACKWARD] = BACKWARD,
         [LINK_LEFT] = LEFT,         [LINK_RIGHT] = RIGHT,
 // ################## BEGIN AI-GENERATED CODE ##################
-        [LINK_SLAP] = SLAP,
+        [LINK_SLAP] = SLAP, [LINK_SLEEP] = SPLAY,
         [LINK_SCISSOR] = SCISSOR,   [LINK_DRAGWALK] = DRAGWALK,
         [LINK_SNOWANGEL] = SNOWANGEL, [LINK_CRABRAVE] = CRABRAVE,
 // ################## END AI-GENERATED CODE ##################
@@ -597,6 +599,18 @@ static void leader_heard(const link_packet_t *p, int rssi, uint32_t now) {
     leader_move = p->move;
     leader_dab = p->dab;
 
+// ################## BEGIN AI-GENERATED CODE ##################
+    // A persistent sleep advertisement cancels queued copies and wake countdowns.
+    // Manual control on the follower still has priority over wireless commands.
+    if (p->move == LINK_SLEEP) {
+        if (follow_mode != FOLLOW_OFF) {
+            if (follow_mode != FOLLOW_ASLEEP || slapped)
+                fall_asleep("leader right-stick sleep button");
+            wake_face_until = 0;
+        }
+        return;
+    }
+// ################## END AI-GENERATED CODE ##################
     if (follow_mode == FOLLOW_ASLEEP) {
         if (p->move != LINK_SLAP) {
             far_slap_reported = false;
@@ -1343,47 +1357,46 @@ static void serial_poll(void) {
     }
 }
 
+// ################## BEGIN AI-GENERATED CODE ##################
 static void update_robot_face(void) {
-
-    if ((int32_t)(now_ms() - wake_face_until) < 0) {
-        oled_face_set(FACE_EXCITED); // Just got slapped awake.
+    if (follow_mode == FOLLOW_ASLEEP || motion == SPLAY) {
+        oled_face_set(FACE_SLEEP); // Preserve the sleeping face for actual sleep.
     }
-
+    else if (motion == LIE) {
+        oled_face_set(FACE_SAD);
+    }
+    else if ((motion == STAND || motion == HOLD) &&
+             (int32_t)(now_ms() - wake_face_until) < 0) {
+        oled_face_set(FACE_EXCITED);
+    }
     else if (dab_active) {
         oled_face_set(FACE_DAB);
     }
-
+    else if (motion == SCISSOR || motion == CRABRAVE) {
+        oled_face_set(FACE_SATISFIED);
+    }
+    else if (motion == SNOWANGEL || motion == DRAGWALK) {
+        oled_face_set(FACE_DROOLING);
+    }
     else if (motion == DANCE) {
         oled_face_set(FACE_DANCE);
     }
-
-// ################## BEGIN AI-GENERATED CODE ##################
-    else if (motion == DRAGWALK) {
-        oled_face_set(FACE_WALK);
-    }
-    else if (motion == WAVE || motion == SLAP) {
-// ################## END AI-GENERATED CODE ##################
+    else if (motion == SLAP || motion == WAVE) {
         oled_face_set(FACE_EXCITED);
     }
-
-    else if (motion == LIE || motion == SPLAY) {
-        oled_face_set(FACE_SLEEP);
-    }
-
     else if (motion >= FORWARD) {
         oled_face_set(FACE_WALK);
     }
-
     else if (controller == NULL && follow_mode != FOLLOW_ON) {
         oled_face_set(FACE_SAD);
     }
-
     else {
         oled_face_set(FACE_IDLE);
     }
-
     oled_face_update();
 }
+// ################## END AI-GENERATED CODE ##################
+
 // Bluetooth callbacks, gait updates, and serial input all run on the same core.
 // No locks or blocking walking loops are needed.
 static btstack_timer_source_t app_timer;

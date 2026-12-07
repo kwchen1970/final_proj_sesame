@@ -419,6 +419,9 @@ int main(void) {
   for(int k=0;k<180 && custom_step<0;++k)tick(fake_ms+20);
   assert(custom_step==0);
   const pose_sequence_t *seq=&custom_sequences[m];uint32_t began=fake_ms;
+// ################## BEGIN AI-GENERATED CODE ##################
+  update_robot_face();assert(displayed_face==((m==0||m==3)?FACE_SATISFIED:FACE_DROOLING));
+// ################## END AI-GENERATED CODE ##################
   for(uint f=0;f<seq->frame_count*seq->cycles;++f){
    const pose_frame_t *pose=&seq->frames[f%seq->frame_count];
    uint32_t started=custom_started;uint from[8];memcpy(from,custom_from,sizeof(from));
@@ -498,6 +501,38 @@ int main(void) {
  start_motion(SPLAY);for(int i=0;i<8;++i)assert(target[i]==angle_pulse(i,splay_angles[i]));
  stop_motion();
  puts("PASS: all 12 leader-command entry stances plus follower wave/splay, and full custom return-to-stand");
+// ################## END AI-GENERATED CODE ##################
+// ################## BEGIN AI-GENERATED CODE ##################
+ send("FOLLOW");send("DELAY 500");t=fake_ms;
+ HEAR(LINK_STAND,false,250,-40);fake_ms=t+500;follow_update();
+ t=fake_ms;HEAR(LINK_CRABRAVE,false,250,-40);assert(mimic_count==1);
+ t+=10;HEAR(LINK_SLEEP,false,250,-40);
+ assert(follow_mode==FOLLOW_ASLEEP && motion==SPLAY && !mimic_count && !slapped);
+ uint32_t sleep_deadline=next_frame;
+ t+=100;HEAR(LINK_SLEEP,false,250,-40);assert(next_frame==sleep_deadline);
+ fake_ms=t+600;follow_update();assert(motion==SPLAY);
+ update_robot_face();assert(displayed_face==FACE_SLEEP && overlay_calls==0);
+ // Sleep cancels a pending slap wake-up too.
+ t=fake_ms;HEAR(LINK_SLAP,false,250,-40);assert(slapped);
+ t+=10;HEAR(LINK_SLEEP,false,250,-40);assert(!slapped && follow_mode==FOLLOW_ASLEEP);
+ t+=100;HEAR(LINK_SLAP,false,250,-40);assert(slapped);
+ t+=100;HEAR(LINK_STAND,false,250,-40);assert(slap_ended);
+ fake_ms=t+WAKE_DELAY_MS;follow_update();assert(follow_mode==FOLLOW_ON);
+ send("STAND");t=fake_ms;HEAR(LINK_SLEEP,false,250,-40);
+ assert(follow_mode==FOLLOW_OFF && motion==STAND); // Preserve local manual priority.
+ puts("PASS: remote sleep clears queue/wake countdown, shows sleep face and wakes by slap");
+// ################## END AI-GENERATED CODE ##################
+// ################## BEGIN AI-GENERATED CODE ##################
+ struct {motion_t move;face_t face;} face_cases[]={
+  {SCISSOR,FACE_SATISFIED},{CRABRAVE,FACE_SATISFIED},
+  {SNOWANGEL,FACE_DROOLING},{DRAGWALK,FACE_DROOLING},
+  {LIE,FACE_SAD},{DANCE,FACE_DANCE},{FORWARD,FACE_WALK},{SLAP,FACE_EXCITED}};
+ follow_mode=FOLLOW_OFF;wake_face_until=0;
+ for(unsigned f=0;f<sizeof(face_cases)/sizeof(face_cases[0]);++f){
+  start_motion(face_cases[f].move);update_robot_face();assert(displayed_face==face_cases[f].face);
+ }
+ follow_mode=FOLLOW_ASLEEP;start_motion(SPLAY);update_robot_face();assert(displayed_face==FACE_SLEEP);
+ puts("PASS: satisfied/drooling/sad pose mappings and separate actual sleep expression");
 // ################## END AI-GENERATED CODE ##################
  puts("PASS: follower custom motion parity, interpolation, cycles, BLE decode, delayed copying, cancellation, controls and no OLED debug");
 // ################## END AI-GENERATED CODE ##################

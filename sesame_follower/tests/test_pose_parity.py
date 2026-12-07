@@ -30,6 +30,12 @@ for name in (
     values = [re.search(r"^#define\s+" + name + r"\s+(\S+)", s, re.M) for s in (leader, follower)]
     assert all(values) and values[0][1] == values[1][1], f"Timing/angle mismatch: {name}"
 assert (project / "sesame_leader/sesame_link.h").read_bytes() == (project / "sesame_follower/sesame_link.h").read_bytes()
+assert (project / "sesame_leader/motion_expressions.h").read_bytes() == (project / "sesame_follower/motion_expressions.h").read_bytes()
+assert (project / "sesame_leader/face_animations.h").read_bytes() == (project / "sesame_follower/face_animations.h").read_bytes()
+for source_name in ("sesame_leader/oled_face.c", "sesame_follower/oled_face.c"):
+    oled = (project / source_name).read_text()
+    assert '#include "face_animations.h"' in oled
+    assert '#include "anya_animations.h"' not in oled
 assert "oled_face_message(" not in follower, "OLED debug overlay was reintroduced"
 print("PASS: 15 shared pose definitions, 19 timing/angle constants, wireless IDs, and no OLED debug overlays")
 # ################## END AI-GENERATED CODE ##################

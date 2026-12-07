@@ -1,9 +1,15 @@
 
 #include "oled_face.h"
-#include "anya_animations.h"
+// ################## BEGIN AI-GENERATED CODE ##################
+#include "face_animations.h"
+// ################## END AI-GENERATED CODE ##################
 #include "pico/stdlib.h"
 #include "hardware/i2c.h"
 #include <string.h>
+// ################## BEGIN AI-GENERATED CODE ##################
+#include "motion_expressions.h"
+// ################## END AI-GENERATED CODE ##################
+
 #define OLED_ADDR 0x3C
 static face_t current_face = FACE_SAD;
 static bool ready, dirty = true;
@@ -31,9 +37,20 @@ void oled_face_set(face_t face) {
 static const uint8_t *bitmap(uint8_t *count, uint32_t *duration) {
     switch (current_face) {
     case FACE_IDLE: *count=2; *duration=frame?160:3000; return anya_idle_frames[frame];
-    case FACE_WALK: *count=4; *duration=140; return anya_walk_frames[frame];
-    case FACE_SLEEP: case FACE_SAD: *count=3; *duration=500; return anya_sleep_frames[frame];
-    case FACE_DANCE: case FACE_EXCITED: *count=4; *duration=150; return anya_dance_frames[frame];
+// ################## BEGIN AI-GENERATED CODE ##################
+    case FACE_WALK: *count=4; *duration=140; return motion_expression(current_face,frame);
+    case FACE_TIRED: *count=3; *duration=frame==2?160:500; return motion_expression(current_face,frame);
+    case FACE_CRAB: *count=4; *duration=130; return motion_expression(current_face,frame);
+    // Counts follow the actual renamed asset arrays, including the six-frame faces.
+    case FACE_SAD: *count=sizeof(anya_sad_frames)/sizeof(anya_sad_frames[0]); *duration=180; return anya_sad_frames[frame];
+    case FACE_SATISFIED: *count=sizeof(anya_satisfied_frames)/sizeof(anya_satisfied_frames[0]); *duration=200; return anya_satisfied_frames[frame];
+    case FACE_DROOLING: *count=sizeof(anya_drooling_frames)/sizeof(anya_drooling_frames[0]); *duration=160; return anya_drooling_frames[frame];
+// ################## END AI-GENERATED CODE ##################
+    case FACE_SLEEP: *count=3; *duration=500; return anya_sleep_frames[frame];
+// ################## BEGIN AI-GENERATED CODE ##################
+    case FACE_DANCE: *count=sizeof(anya_dance_frames)/sizeof(anya_dance_frames[0]); *duration=150; return anya_dance_frames[frame];
+    case FACE_EXCITED: *count=4; *duration=150; return motion_expression(current_face,frame);
+// ################## END AI-GENERATED CODE ##################
     case FACE_DAB: *count=4; *duration=frame>=2?2000:frame==1?150:200; return anya_dab_frames[frame];
     default: *count=2; *duration=3000; return anya_idle_frames[0];
     }

@@ -38,6 +38,7 @@ typedef enum {
     LINK_DRAGWALK,
     LINK_SNOWANGEL,
     LINK_CRABRAVE,
+    LINK_SLEEP,     // follower-only sleep request; leader motion is unchanged
 // ################## END AI-GENERATED CODE ##################
     LINK_MOVE_COUNT
 } link_move_t;
@@ -45,7 +46,7 @@ typedef enum {
 static const char *const link_move_names[LINK_MOVE_COUNT] = {
     "hold", "stand", "lie", "dance", "forward", "backward", "left", "right", "slap",
 // ################## BEGIN AI-GENERATED CODE ##################
-    "scissor", "dragwalk", "snowangel", "crabrave"
+    "scissor", "dragwalk", "snowangel", "crabrave", "sleep"
 // ################## END AI-GENERATED CODE ##################
 };
 

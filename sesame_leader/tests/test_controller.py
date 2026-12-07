@@ -48,7 +48,7 @@ static void btstack_run_loop_add_timer(btstack_timer_source_t *t) { (void)t; }
 static void btstack_run_loop_set_timer_handler(btstack_timer_source_t *t, void (*f)(btstack_timer_source_t*)) { (void)t; (void)f; }
 static void btstack_run_loop_execute(void) {}
 enum { CONTROLLER_TYPE_XBoxOneController=32, CONTROLLER_TYPE_PS5Controller=45, UNI_CONTROLLER_CLASS_GAMEPAD=1,
-       UNI_HID_DEVICE_TYPE_GAMEPAD=1, BUTTON_A=1, BUTTON_B=2, BUTTON_X=4, BUTTON_Y=8, BUTTON_SHOULDER_L=16, BUTTON_SHOULDER_R=128 };
+       UNI_HID_DEVICE_TYPE_GAMEPAD=1, BUTTON_A=1, BUTTON_B=2, BUTTON_X=4, BUTTON_Y=8, BUTTON_SHOULDER_L=16, BUTTON_THUMB_R=512, BUTTON_SHOULDER_R=128 };
 typedef enum { UNI_ERROR_SUCCESS, UNI_ERROR_INVALID_CONTROLLER } uni_error_t;
 typedef enum { UNI_PLATFORM_OOB_GAMEPAD_SYSTEM_BUTTON, UNI_PLATFORM_OOB_BLUETOOTH_ENABLED } uni_platform_oob_event_t;
 typedef struct { int controller_type; bool virtual_device; } uni_hid_device_t;
@@ -293,8 +293,8 @@ int main(int argc, char **argv) {
 // ################## BEGIN AI-GENERATED CODE ##################
  // Exercise every custom phase and its interpolation, not just its tables.
  const char *custom_commands[]={"SCISSOR","DRAGWALK","SNOWANGEL"};
- assert(scissor_frames[0].angles[0]==90 && scissor_frames[1].angles[0]==170);
- assert(scissor_frames[0].angles[2]==90 && scissor_frames[1].angles[2]==10);
+ assert(scissor_frames[0].angles[1]==90 && scissor_frames[1].angles[1]==10);
+ assert(scissor_frames[0].angles[3]==90 && scissor_frames[1].angles[3]==170);
  assert(drag_frames[1].angles[1]==20 && drag_frames[4].angles[1]==70);
  for(int m=0;m<3;++m){
   send(custom_commands[m]);assert(motion==(motion_t)(SCISSOR+m));
@@ -302,7 +302,7 @@ int main(int argc, char **argv) {
   assert(custom_step==0);
   const pose_sequence_t *seq=&custom_sequences[m];
   for(uint i=0;i<8;++i)assert(servos[i].pulse_us==angle_pulse(i,seq->entry[i]));
-  update_robot_face();assert(displayed_face==(m==1 ? FACE_WALK : FACE_DANCE));
+  update_robot_face();assert(displayed_face==(m==0 ? FACE_SATISFIED : FACE_DROOLING));
   link_broadcast_update();assert(link_decode(adv_data,adv_len,&heard) && heard.move==(link_move_t)(LINK_SCISSOR+m));
   for(uint f=0;f<seq->frame_count*seq->cycles;++f){
    const pose_frame_t *pose=&seq->frames[f%seq->frame_count];
@@ -312,7 +312,10 @@ int main(int argc, char **argv) {
     int delta=(int)angle_pulse(i,pose->angles[i])-(int)initial[i];
     uint expected=(uint)((int)initial[i]+(int)((int64_t)delta*half/pose->duration_ms));
     assert(servos[i].pulse_us==expected);
-    if(m<2 && (i==5||i==6))assert(expected==1500); // Rear legs stay flat.
+    if(m==0 && (i==4||i==7))assert(expected==1500); // Swapped scissor pair stays flat.
+    if(m==0 && i==5)assert(expected==angle_pulse(5,180));
+    if(m==0 && i==6)assert(expected==angle_pulse(6,0));
+    if(m==1 && (i==5||i==6))assert(expected==1500); // Drag rear legs stay flat.
     if(m==2 && i>=4)assert(expected==1500); // All snow-angel legs flat.
    }
    tick(began+pose->duration_ms);
@@ -389,7 +392,7 @@ int main(int argc, char **argv) {
  pad(0);pad(DPAD_DOWN);assert(motion==STAND);
  pad(0);pad(DPAD_DOWN);assert(motion==CRABRAVE);
  link_broadcast_update();assert(link_decode(adv_data,adv_len,&heard) && heard.move==LINK_CRABRAVE);
- update_robot_face();assert(displayed_face==FACE_DANCE);
+ update_robot_face();assert(displayed_face==FACE_SATISFIED);
  pad(0);report(500,0,0);assert(motion==RIGHT);
  send("CRABRAVE");send("FORWARD");assert(motion==FORWARD);
  send("CRABRAVE");send("OFF");tick(fake_ms+300);
@@ -397,6 +400,29 @@ int main(int argc, char **argv) {
  report(0,0,0);pad(DPAD_DOWN);controller_disconnected(&primary);tick(fake_ms+300);
  assert(motion==HOLD);
  puts("PASS: Crab Rave mirrors, fixed hips, calibrated pulse bounds, interpolation, 8 cycles / 4160 ms, stand, D-pad and interruption");
+// ################## END AI-GENERATED CODE ##################
+// ################## BEGIN AI-GENERATED CODE ##################
+ assert(controller_ready(&primary)==UNI_ERROR_SUCCESS);
+ report(0,0,0);report(0,-500,0);assert(motion==FORWARD);
+ report(0,-500,BUTTON_THUMB_R);assert(motion==FORWARD && follower_sleep_requested);
+ link_broadcast_update();assert(link_decode(adv_data,adv_len,&heard) && heard.move==LINK_SLEEP);
+ report(0,-500,BUTTON_THUMB_R);assert(follower_sleep_requested);
+ report(500,0,0);assert(motion==RIGHT && link_move()==LINK_SLEEP);
+ report(0,0,0);report(0,0,BUTTON_SHOULDER_L);
+ assert(motion==SLAP && !follower_sleep_requested && link_move()==LINK_SLAP);
+ report(0,0,0);report(0,0,BUTTON_THUMB_R);assert(follower_sleep_requested);
+ report(0,0,BUTTON_B);assert(motion==HOLD && follower_sleep_requested);
+ puts("PASS: right-stick sleep latch, leader keeps moving, repeated press and slap-to-wake");
+// ################## END AI-GENERATED CODE ##################
+// ################## BEGIN AI-GENERATED CODE ##################
+ struct {motion_t move;face_t face;} face_cases[]={
+  {SCISSOR,FACE_SATISFIED},{CRABRAVE,FACE_SATISFIED},
+  {SNOWANGEL,FACE_DROOLING},{DRAGWALK,FACE_DROOLING},
+  {LIE,FACE_SAD},{DANCE,FACE_DANCE},{FORWARD,FACE_WALK},{SLAP,FACE_EXCITED}};
+ for(unsigned f=0;f<sizeof(face_cases)/sizeof(face_cases[0]);++f){
+  start_motion(face_cases[f].move);update_robot_face();assert(displayed_face==face_cases[f].face);
+ }
+ puts("PASS: satisfied/drooling/sad pose mappings and separate actual sleep expression");
 // ################## END AI-GENERATED CODE ##################
  puts("PASS: all custom endpoints, flat-leg invariants, interpolation, five cycles, D-pad, stop/off/disconnect and link compatibility");
 // ################## END AI-GENERATED CODE ##################

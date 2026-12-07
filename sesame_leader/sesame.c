@@ -190,10 +190,12 @@ typedef struct {
     uint frame_count, cycles;
 } pose_sequence_t;
 
-static const int scissor_entry[] = {170,45,10,135,0,90,90,180};
+// Hardware correction: R1/R3 and L1/L3 support the body. The OTHER
+// pair, R2/R4 and L2/L4, lies flat and sweeps. Mirrored closed angles 10/170.
+static const int scissor_entry[] = {135,10,45,170,90,180,0,90};
 static const pose_frame_t scissor_frames[] = {
-    {{90,45,90,135,0,90,90,180}, SCISSOR_MS},
-    {{170,45,10,135,0,90,90,180}, SCISSOR_MS},
+    {{135,90,45,90,90,180,0,90}, SCISSOR_MS},
+    {{135,10,45,170,90,180,0,90}, SCISSOR_MS},
 };
 static const int drag_entry[] = {170,45,10,135,0,90,90,180};
 static const pose_frame_t drag_frames[] = {
@@ -303,6 +305,10 @@ static uint8_t previous_dpad;
 
 static motion_t stick_motion = HOLD;
 static bool dab_active = false;
+// ################## BEGIN AI-GENERATED CODE ##################
+static bool follower_sleep_requested; // Latched until an explicit slap wakes it.
+// ################## END AI-GENERATED CODE ##################
+
 
 static void stop_motion(void) {
     motion = HOLD;
@@ -331,6 +337,10 @@ static void apply_frame(const int angles[SERVO_COUNT]) {
 }
 
 static void start_motion(motion_t requested) {
+// ################## BEGIN AI-GENERATED CODE ##################
+    if (requested == SLAP) follower_sleep_requested = false;
+// ################## END AI-GENERATED CODE ##################
+
     // A steering change while already walking keeps the phase rhythm.
     dab_active = false;
     if (motion >= FORWARD && requested >= FORWARD && gait_step >= 0) {
@@ -443,6 +453,10 @@ static link_packet_t link_sent;
 static bool link_advertising;
 
 static link_move_t link_move(void) {
+// ################## BEGIN AI-GENERATED CODE ##################
+    if (follower_sleep_requested) return LINK_SLEEP;
+// ################## END AI-GENERATED CODE ##################
+
     switch (motion) {
         case STAND:    return LINK_STAND;
         case LIE:      return LINK_LIE;
@@ -568,6 +582,10 @@ static void controller_data(uni_hid_device_t *d,
     uint8_t dpad_pressed = gp->dpad & (uint8_t)~previous_dpad;
     previous_dpad = gp->dpad;
 // ################## END AI-GENERATED CODE ##################
+// ################## BEGIN AI-GENERATED CODE ##################
+    bool sleep_pressed = (gp->buttons & BUTTON_THUMB_R) &&
+                         !(previous_buttons & BUTTON_THUMB_R);
+// ################## END AI-GENERATED CODE ##################
     previous_buttons = gp->buttons;
 
     motion_t requested = joystick_motion(
@@ -584,6 +602,13 @@ static void controller_data(uni_hid_device_t *d,
         return;
     }
 
+// ################## BEGIN AI-GENERATED CODE ##################
+    if (sleep_pressed) {
+        follower_sleep_requested = true;
+        puts("Right stick clicked: follower sleeps. LB / L1 slap wakes it.");
+        return;
+    }
+// ################## END AI-GENERATED CODE ##################
     if (!controller_armed) {
         if (requested == HOLD)
             controller_armed = true;
@@ -626,7 +651,7 @@ static void controller_data(uni_hid_device_t *d,
 
     // LB / L1: slap (wakes a sleeping follower that is close enough).
     if (l1_pressed) {
-        start_motion(motion == SLAP ? STAND : SLAP);
+        start_motion(motion == SLAP && !follower_sleep_requested ? STAND : SLAP);
 
         stick_motion = HOLD;
         controller_armed = requested == HOLD;
@@ -849,6 +874,9 @@ static void help(void) {
          "Y / Triangle: dance / cancel dance.\n"
          "A / Cross: return to stand.\n"
          "RB / R1: toggle Anya dabbing.\n"
+// ################## BEGIN AI-GENERATED CODE ##################
+         "Right-stick click (R3): put the follower to sleep; leader keeps moving.\n"
+// ################## END AI-GENERATED CODE ##################
          "LB / L1: slap; wakes a sleeping follower that is close by.\n"
          "B / Circle: freeze current pose immediately.\n"
          "Xbox / PS button: freeze current pose.\n"
@@ -1025,44 +1053,39 @@ static void serial_poll(void) {
     }
 }
 
+// ################## BEGIN AI-GENERATED CODE ##################
 static void update_robot_face(void) {
-
-    if (dab_active) {
+    if (motion == LIE) {
+        oled_face_set(FACE_SAD); // Lying down is not the same as sleeping.
+    }
+    else if (dab_active) {
         oled_face_set(FACE_DAB);
     }
-
-// ################## BEGIN AI-GENERATED CODE ##################
-    else if (motion == DANCE || motion == SCISSOR || motion == SNOWANGEL || motion == CRABRAVE) {
+    else if (motion == SCISSOR || motion == CRABRAVE) {
+        oled_face_set(FACE_SATISFIED);
+    }
+    else if (motion == SNOWANGEL || motion == DRAGWALK) {
+        oled_face_set(FACE_DROOLING);
+    }
+    else if (motion == DANCE) {
         oled_face_set(FACE_DANCE);
     }
-    else if (motion == DRAGWALK) {
-        oled_face_set(FACE_WALK);
-    }
-// ################## END AI-GENERATED CODE ##################
-
-
     else if (motion == SLAP) {
         oled_face_set(FACE_EXCITED);
     }
-
-    else if (motion == LIE) {
-        oled_face_set(FACE_SLEEP);
-    }
-
     else if (motion >= FORWARD) {
         oled_face_set(FACE_WALK);
     }
-
     else if (controller == NULL) {
         oled_face_set(FACE_SAD);
     }
-
     else {
         oled_face_set(FACE_IDLE);
     }
-
     oled_face_update();
 }
+// ################## END AI-GENERATED CODE ##################
+
 // Bluetooth callbacks, gait updates, and serial input all run on the same core.
 // No locks or blocking walking loops are needed.
 static btstack_timer_source_t app_timer;

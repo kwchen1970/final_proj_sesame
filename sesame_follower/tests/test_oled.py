@@ -34,7 +34,16 @@ int main(void){
  assert(memcmp(anya_idle_frames[0],anya_idle_frames[1],1024));
  oled_face_set(FACE_IDLE);render(3159);assert(frame==1);
  render(3160);assert(frame==0);
- const face_t faces[]={FACE_WALK,FACE_SLEEP,FACE_DANCE,FACE_SAD,FACE_EXCITED,FACE_DAB};
+ // ################## BEGIN AI-GENERATED CODE ##################
+ // The renamed header's new frames are used directly, not procedural stand-ins.
+ oled_face_set(FACE_SAD);render(now+1);assert(!memcmp(buffer,anya_sad_frames[0],1024));
+ assert(memcmp(buffer,anya_sleep_frames[0],1024));
+ oled_face_set(FACE_SATISFIED);render(now+1);assert(!memcmp(buffer,anya_satisfied_frames[0],1024));
+ oled_face_set(FACE_DROOLING);render(now+1);assert(!memcmp(buffer,anya_drooling_frames[0],1024));
+ oled_face_set(FACE_DANCE);render(now+1);assert(!memcmp(buffer,anya_dance_frames[0],1024));
+ oled_face_set(FACE_SLEEP);render(now+1);assert(!memcmp(buffer,anya_sleep_frames[0],1024));
+ // ################## END AI-GENERATED CODE ##################
+ const face_t faces[]={FACE_WALK,FACE_SLEEP,FACE_DANCE,FACE_SAD,FACE_EXCITED,FACE_DAB,FACE_TIRED,FACE_CRAB,FACE_SATISFIED,FACE_DROOLING};
  for(unsigned f=0;f<sizeof(faces)/sizeof(faces[0]);++f){
   oled_face_set(faces[f]);render(now+1);assert(frame==0);
   uint8_t count;uint32_t duration;bitmap(&count,&duration);
