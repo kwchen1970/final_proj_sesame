@@ -76,10 +76,12 @@ static uint pending_pulse[SERVO_COUNT];
 static uint32_t last_servo_start;
 static bool servo_started;
 
+
 static void write_pulse(servo_t *servo, uint us) {
     servo->pulse_us = us;
     pwm_set_gpio_level(servo->gpio, us);
 }
+
 
 static void set_pulse(servo_t *servo, uint us) {
     int index = (int)(servo - servos);
@@ -90,6 +92,8 @@ static void set_pulse(servo_t *servo, uint us) {
     pending_pulse[index] = 0;
     write_pulse(servo, us);
 }
+
+
 
 static void servo_startup_update(void) {
     uint32_t now = (uint32_t)to_ms_since_boot(get_absolute_time());
@@ -105,6 +109,7 @@ static void servo_startup_update(void) {
     }
 }
 
+// ################## BEGIN AI-GENERATED CODE ##################
 // Ported from the user-supplied Sesame movement sequences
 // ("REMASTERED MOVEMENT BY @SAIREOUS", FAST V5).
 // Servo order exactly matches the supplied enum: R1,R2,L1,L2,R4,R3,L3,L4.
@@ -179,7 +184,6 @@ static const int splay_angles[SERVO_COUNT] = {
     170, 90, 10, 90, 90, 90, 90, 90
 };
 
-// ################## BEGIN AI-GENERATED CODE ##################
 // Slap: the wake-up gesture for the follower. Raise the front-right leg and
 // swat it twice. Assumes R1/R3 are the FRONT right hip/leg; R3 180 = leg
 // down, lower = raised; R1 increasing swings that leg toward the front.
@@ -195,9 +199,7 @@ static const int slap_frames[2][SERVO_COUNT] = {
     {115, -1, -1, -1, -1, 75, -1, -1}
 };
 
-// ################## END AI-GENERATED CODE ##################
 
-// ################## BEGIN AI-GENERATED CODE ##################
 // New motions use the OLED end as front: R2/R4 and L2/L4.
 // Rear legs are R1/R3 and L1/L3. Array order: R1,R2,L1,L2,R4,R3,L3,L4.
 // Tune endpoints in these tables, durations below, and cycle counts here.
@@ -243,7 +245,6 @@ static const pose_frame_t snow_frames[] = {
     {{90,90,90,90,90,90,90,90}, SNOW_ANGEL_MS},
     {{170,10,10,170,90,90,90,90}, SNOW_ANGEL_MS},
 };
-// ################## BEGIN AI-GENERATED CODE ##################
 // Displacements from straight-down, NOT relative to CRAB_EXTENDED_DEG.
 // For first hardware tests, set CRAB_CROUCH_DEG to 30 or 40.
 #define CRAB_CROUCH_DEG 70
@@ -267,20 +268,16 @@ static const pose_frame_t crab_rave_frames[] = {
     {{135,45,45,135,CRAB_EXTENDED_DEG,180-CRAB_EXTENDED_DEG,
                     CRAB_EXTENDED_DEG,180-CRAB_EXTENDED_DEG}, CRAB_BOUNCE_MS},
 };
-// ################## END AI-GENERATED CODE ##################
 
 static const pose_sequence_t custom_sequences[] = {
     {scissor_entry, scissor_frames, 2, SCISSOR_CYCLES},
     {drag_entry, drag_frames, 6, DRAG_CYCLES},
     {snow_entry, snow_frames, 2, SNOW_ANGEL_CYCLES},
-// ################## BEGIN AI-GENERATED CODE ##################
     {stand_angles, crab_rave_frames, 4, CRAB_CYCLES},
-// ################## END AI-GENERATED CODE ##################
 };
 static int custom_step;
 static uint32_t custom_started;
 static uint custom_from[SERVO_COUNT];
-// ################## END AI-GENERATED CODE ##################
 
 static int dance_step; // Shared by dance, wave and slap sequences.
 
@@ -291,13 +288,11 @@ typedef enum {
     DANCE,
     WAVE,
     SPLAY,
-// ################## BEGIN AI-GENERATED CODE ##################
     SLAP,
     SCISSOR,
     DRAGWALK,
     SNOWANGEL,
     CRABRAVE,
-// ################## END AI-GENERATED CODE ##################
     FORWARD,
     BACKWARD,
     LEFT,
@@ -313,13 +308,11 @@ static const char *motion_names[] = {
     "dance",
     "wave",
     "splay",
-// ################## BEGIN AI-GENERATED CODE ##################
     "slap",
     "scissor",
     "dragwalk",
     "snowangel",
     "crabrave",
-// ################## END AI-GENERATED CODE ##################
     "forward",
     "backward",
     "left",
@@ -332,12 +325,12 @@ static uint target[SERVO_COUNT];
 static uni_hid_device_t *controller;
 static bool controller_armed;
 static uint16_t previous_buttons;
-// ################## BEGIN AI-GENERATED CODE ##################
 static uint8_t previous_dpad;
-// ################## END AI-GENERATED CODE ##################
 
 static motion_t stick_motion = HOLD;
 static bool dab_active = false;
+// ################## END AI-GENERATED CODE ##################
+
 
 static void stop_motion(void) {
     motion = HOLD;
@@ -346,16 +339,23 @@ static void stop_motion(void) {
     memset(pending_pulse, 0, sizeof(pending_pulse));
 }
 
+
+
 // Serial commands and B require neutral before the stick can take control again.
+
 static void controller_release(void) {
     controller_armed = false;
     stick_motion = HOLD;
 }
 
+
+
 static uint angle_pulse(int index, int angle) {
     return servos[index].min_us +
         ((uint)angle * (servos[index].max_us - servos[index].min_us) + 90u) / 180u;
 }
+
+
 
 static void apply_frame(const int angles[SERVO_COUNT]) {
     for (int i = 0; i < SERVO_COUNT; ++i) {
@@ -365,6 +365,9 @@ static void apply_frame(const int angles[SERVO_COUNT]) {
     }
 }
 
+
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void start_motion(motion_t requested) {
     // A steering change while already walking keeps the phase rhythm.
     dab_active = false;
@@ -382,9 +385,7 @@ static void start_motion(motion_t requested) {
 
 
     dance_step = -1;
-// ################## BEGIN AI-GENERATED CODE ##################
     custom_step = -1;
-// ################## END AI-GENERATED CODE ##################
 
 
     for (int i = 0; i < SERVO_COUNT; ++i) {
@@ -393,22 +394,18 @@ static void start_motion(motion_t requested) {
         if (motion == LIE) {
             angle = 90;
         }
-    // ################## BEGIN AI-GENERATED CODE ##################
     // Only the original dance uses dance_start_angles. Custom poses below
     // must enter their own stance directly, not pass through this pose.
     else if (motion == DANCE) {
-// ################## END AI-GENERATED CODE ##################
 
             angle = dance_start_angles[i];
         }
-// ################## BEGIN AI-GENERATED CODE ##################
         else if (motion == SLAP) {
             angle = slap_start_angles[i];
         }
         else if (motion >= SCISSOR && motion <= CRABRAVE) {
             angle = custom_sequences[motion - SCISSOR].entry[i];
         }
-// ################## END AI-GENERATED CODE ##################
         else if (motion == WAVE) {
             angle = wave_start_angles[i];
         }
@@ -432,14 +429,24 @@ static void start_motion(motion_t requested) {
             break;
         }
 }
+// ################## END AI-GENERATED CODE ##################
 
-// ################## BEGIN AI-GENERATED CODE ##################
+
 // Same entry point style as the supplied Sesame functions, without blocking.
+
+
 static void runScissorPose(void) { start_motion(SCISSOR); }
+
 static void runDragWalkPose(void) { start_motion(DRAGWALK); }
+
 static void runSnowAngelPose(void) { start_motion(SNOWANGEL); }
+
 static void runCrabRavePose(void) { start_motion(CRABRAVE); }
 
+
+
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void custom_begin_frame(uint32_t now) {
     const pose_sequence_t *seq = &custom_sequences[motion - SCISSOR];
     const pose_frame_t *frame = &seq->frames[custom_step % seq->frame_count];
@@ -449,10 +456,14 @@ static void custom_begin_frame(uint32_t now) {
         target[i] = angle_pulse(i, frame->angles[i]);
     }
 }
+// ################## END AI-GENERATED CODE ##################
+
 
 // Interpolate each timed phase instead of jumping the full 80-degree sweep.
 // Entry uses the existing slew limit and staggered activation. Phase timing
 // is independent of Bluetooth packets, serial input, and OLED transfers.
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void custom_update(uint32_t now) {
     const pose_sequence_t *seq = &custom_sequences[motion - SCISSOR];
     const pose_frame_t *frame = &seq->frames[custom_step % seq->frame_count];
@@ -471,7 +482,6 @@ static void custom_update(uint32_t now) {
         } else custom_begin_frame(now);
     }
 }
-// ################## END AI-GENERATED CODE ##################
 
 // ---- Follow the leader (see sesame_link.h) ----
 // Boots asleep in the splay pose. A leader that comes close (strong signal)
@@ -511,11 +521,15 @@ static uint32_t wake_face_until;
 static const char *sleep_reason = "power-on or reboot";
 static const char *reset_reason = "unknown";
 static const char *reset_short = "UNKNOWN"; // For the OLED.
+// ################## END AI-GENERATED CODE ##################
+
 
 static uint32_t now_ms(void) {
     return (uint32_t)to_ms_since_boot(get_absolute_time());
 }
 
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static bool leader_recent(uint32_t now) {
     return leader_rssi != RSSI_NONE &&
            (uint32_t)(now - leader_last_ms) < LEADER_TIMEOUT_MS;
@@ -530,7 +544,11 @@ static int mimic_head, mimic_count;
 static void mimic_clear(void) {
     mimic_count = 0;
 }
+// ################## END AI-GENERATED CODE ##################
 
+
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void mimic_later(link_move_t move, bool dab, uint32_t now) {
     mimic_step_t step = {move, dab, now + mimic_delay_ms};
     if (mimic_count == MIMIC_QUEUE) {
@@ -541,7 +559,11 @@ static void mimic_later(link_move_t move, bool dab, uint32_t now) {
     mimic_queue[(mimic_head + mimic_count) % MIMIC_QUEUE] = step;
     ++mimic_count;
 }
+// ################## END AI-GENERATED CODE ##################
 
+
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void fall_asleep(const char *why) {
     mimic_clear();
     follow_mode = FOLLOW_ASLEEP;
@@ -551,25 +573,31 @@ static void fall_asleep(const char *why) {
     printf("Asleep (%s). Waiting for the leader to come close (%d dBm) and slap.\n",
            why, wake_rssi);
 }
+// ################## END AI-GENERATED CODE ##################
 
+
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void manual_takeover(void) {
     if (follow_mode == FOLLOW_OFF) return;
     mimic_clear();
     follow_mode = FOLLOW_OFF;
     puts("Manual control: ignoring the leader. B or 'sleep' waits for it again.");
 }
+// ################## END AI-GENERATED CODE ##################
 
+
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void mimic(link_move_t move) {
     static const motion_t copy[LINK_MOVE_COUNT] = {
         [LINK_HOLD] = HOLD,         [LINK_STAND] = STAND,
         [LINK_LIE] = LIE,           [LINK_DANCE] = DANCE,
         [LINK_FORWARD] = FORWARD,   [LINK_BACKWARD] = BACKWARD,
         [LINK_LEFT] = LEFT,         [LINK_RIGHT] = RIGHT,
-// ################## BEGIN AI-GENERATED CODE ##################
         [LINK_SLAP] = SLAP, [LINK_SLEEP] = SPLAY,
         [LINK_SCISSOR] = SCISSOR,   [LINK_DRAGWALK] = DRAGWALK,
         [LINK_SNOWANGEL] = SNOWANGEL, [LINK_CRABRAVE] = CRABRAVE,
-// ################## END AI-GENERATED CODE ##################
     };
     if (move == LINK_HOLD) {
         stop_motion();
@@ -578,8 +606,12 @@ static void mimic(link_move_t move) {
         start_motion(copy[move]);
     }
 }
+// ################## END AI-GENERATED CODE ##################
+
 
 // Copies every queued leader move whose delay is over.
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void mimic_due(uint32_t now) {
     while (mimic_count && (int32_t)(now - mimic_queue[mimic_head].due) >= 0) {
         mimic_step_t step = mimic_queue[mimic_head];
@@ -589,8 +621,12 @@ static void mimic_due(uint32_t now) {
         dab_active = step.dab;
     }
 }
+// ################## END AI-GENERATED CODE ##################
+
 
 // One decoded leader packet. rssi is in dBm.
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void leader_heard(const link_packet_t *p, int rssi, uint32_t now) {
     leader_rssi = leader_recent(now) ? (3 * leader_rssi + rssi) / 4 : rssi;
     leader_last_ms = now;
@@ -599,7 +635,6 @@ static void leader_heard(const link_packet_t *p, int rssi, uint32_t now) {
     leader_move = p->move;
     leader_dab = p->dab;
 
-// ################## BEGIN AI-GENERATED CODE ##################
     // A persistent sleep advertisement cancels queued copies and wake countdowns.
     // Manual control on the follower still has priority over wireless commands.
     if (p->move == LINK_SLEEP) {
@@ -610,7 +645,6 @@ static void leader_heard(const link_packet_t *p, int rssi, uint32_t now) {
         }
         return;
     }
-// ################## END AI-GENERATED CODE ##################
     if (follow_mode == FOLLOW_ASLEEP) {
         if (p->move != LINK_SLAP) {
             far_slap_reported = false;
@@ -627,9 +661,7 @@ static void leader_heard(const link_packet_t *p, int rssi, uint32_t now) {
                     printf("Leader slapped at %d dBm: too far (wakes at %d dBm).\n",
                            leader_rssi, wake_rssi);
 
-// ################## BEGIN AI-GENERATED CODE ##################
                     // OLED stays on the face; RSSI diagnostics remain on USB serial.
-// ################## END AI-GENERATED CODE ##################
 
                 }
                 far_slap_reported = true;
@@ -639,9 +671,7 @@ static void leader_heard(const link_packet_t *p, int rssi, uint32_t now) {
             printf("Slapped (leader at %d dBm). Waking %u s after the slap ends.\n",
                    leader_rssi, WAKE_DELAY_MS / 1000u);
 
-// ################## BEGIN AI-GENERATED CODE ##################
             // OLED stays on the face; RSSI diagnostics remain on USB serial.
-// ################## END AI-GENERATED CODE ##################
 
         }
         slap_ended = false; // Still slapping (or slapping again): restart the wait.
@@ -655,6 +685,9 @@ static void leader_heard(const link_packet_t *p, int rssi, uint32_t now) {
         mimic_later(p->move, p->dab, now);
     mimic_due(now); // Right away when the delay is 0.
 }
+// ################## END AI-GENERATED CODE ##################
+
+
 
 static void wake_up(uint32_t now) {
     follow_mode = FOLLOW_ON;
@@ -669,7 +702,10 @@ static void wake_up(uint32_t now) {
     mimic_due(now);
 }
 
+
 // Called every app tick: wake-up countdown, and sleep if the leader goes quiet.
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void follow_update(void) {
     uint32_t now = now_ms();
     if (follow_mode == FOLLOW_ASLEEP && slapped) {
@@ -686,17 +722,19 @@ static void follow_update(void) {
                (unsigned long)(now - leader_last_ms));
         fall_asleep("lost the leader's signal for 7 s");
 
-// ################## BEGIN AI-GENERATED CODE ##################
         // Keep the sleeping face visible after losing the leader.
-// ################## END AI-GENERATED CODE ##################
 
         return;
     }
     if (follow_mode == FOLLOW_ON)
         mimic_due(now);
 }
+// ################## END AI-GENERATED CODE ##################
+
 
 // Why the chip last reset. A brownout means the supply dipped (often servos).
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void read_reset_reason(void) {
 #if PICO_RP2350
     uint32_t r = powman_hw->chip_reset;
@@ -719,6 +757,9 @@ static void read_reset_reason(void) {
 static btstack_packet_callback_registration_t link_hci_registration;
 
 // Sees every BLE advertisement Bluepad32's scan picks up; keeps the leader's.
+// ################## END AI-GENERATED CODE ##################
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void link_packet_handler(uint8_t packet_type, uint16_t channel,
                                 uint8_t *packet, uint16_t size) {
     (void)channel;
@@ -736,6 +777,9 @@ static void link_packet_handler(uint8_t packet_type, uint16_t channel,
 // Bluepad32 normalizes stick axes to approximately -512..511.
 // Up is negative Y. A 20% dead zone avoids movement from stick drift.
 #define STICK_DEADZONE 100
+// ################## END AI-GENERATED CODE ##################
+
+
 static motion_t joystick_motion(int32_t x, int32_t y) {
     int32_t ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
     if (ax <= STICK_DEADZONE && ay <= STICK_DEADZONE) return HOLD;
@@ -743,10 +787,14 @@ static motion_t joystick_motion(int32_t x, int32_t y) {
     return x < 0 ? LEFT : RIGHT;
 }
 
+
+
 // Scan BLE only, nonstop. Bluepad32's usual scan also searches for classic
 // Bluetooth controllers for ~3.8 s out of every ~5 s, and during that search
 // the radio barely hears the leader. Newer Xbox controllers (firmware 5+)
 // use BLE, so they still connect.
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void scan_ble(void) {
     uni_bt_le_scan_start();
 }
@@ -758,15 +806,16 @@ static void bluetooth_ready(void) {
     puts("Bluetooth ready. Turn on Xbox controller and hold its Pair button.");
 }
 
+
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static uni_error_t controller_ready(uni_hid_device_t *d) {
     if (controller || uni_hid_device_is_virtual_device(d) ||
         d->controller_type != CONTROLLER_TYPE_XBoxOneController)
         return UNI_ERROR_INVALID_CONTROLLER;
     controller = d;
     previous_buttons = 0;
-// ################## BEGIN AI-GENERATED CODE ##################
     previous_dpad = 0;
-// ################## END AI-GENERATED CODE ##################
 
     controller_release();
     // A connection must not resume an old serial or walking command.
@@ -776,14 +825,16 @@ static uni_error_t controller_ready(uni_hid_device_t *d) {
     puts("Xbox connected. Center the left stick, then push it to walk.");
     return UNI_ERROR_SUCCESS;
 }
+// ################## END AI-GENERATED CODE ##################
 
+
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void controller_disconnected(uni_hid_device_t *d) {
     if (d != controller) return;
     controller = NULL;
     previous_buttons = 0;
-// ################## BEGIN AI-GENERATED CODE ##################
     previous_dpad = 0;
-// ################## END AI-GENERATED CODE ##################
 
     controller_release();
     if (follow_mode == FOLLOW_OFF) {
@@ -795,7 +846,11 @@ static void controller_disconnected(uni_hid_device_t *d) {
     cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, 0);
     scan_ble();
 }
+// ################## END AI-GENERATED CODE ##################
 
+
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void controller_data(uni_hid_device_t *d,
                             uni_controller_t *ctl) {
 
@@ -808,7 +863,6 @@ static void controller_data(uni_hid_device_t *d,
     bool x_pressed = (gp->buttons & BUTTON_X) &&
                      !(previous_buttons & BUTTON_X);
 
-    // ################## BEGIN AI-GENERATED CODE ##################
 
     bool y_pressed = (gp->buttons & BUTTON_Y) &&
                      !(previous_buttons & BUTTON_Y);
@@ -819,17 +873,14 @@ static void controller_data(uni_hid_device_t *d,
     bool b_pressed = (gp->buttons & BUTTON_B) &&
                      !(previous_buttons & BUTTON_B);
 
-    // ################## END AI-GENERATED CODE ##################
 
     bool rb_pressed = (gp->buttons & BUTTON_SHOULDER_R) &&
                   !(previous_buttons & BUTTON_SHOULDER_R);
 
-// ################## BEGIN AI-GENERATED CODE ##################
     bool lb_pressed = (gp->buttons & BUTTON_SHOULDER_L) &&
                       !(previous_buttons & BUTTON_SHOULDER_L);
     uint8_t dpad_pressed = gp->dpad & (uint8_t)~previous_dpad;
     previous_dpad = gp->dpad;
-// ################## END AI-GENERATED CODE ##################
     previous_buttons = gp->buttons;
 
     motion_t requested = joystick_motion(
@@ -858,7 +909,6 @@ static void controller_data(uni_hid_device_t *d,
         return;
     }
 
-    // ################## BEGIN AI-GENERATED CODE ##################
 
     // Y: start dancing or return to stand.
     if (y_pressed) {
@@ -897,9 +947,7 @@ static void controller_data(uni_hid_device_t *d,
         return;
     }
 
-    // ################## END AI-GENERATED CODE ##################
 
-// ################## BEGIN AI-GENERATED CODE ##################
     // Existing A wave and B sleep/wake controls are preserved.
     if (lb_pressed) {
         manual_takeover();
@@ -923,7 +971,6 @@ static void controller_data(uni_hid_device_t *d,
         return;
     }
     if (gp->dpad & (DPAD_UP | DPAD_LEFT | DPAD_RIGHT | DPAD_DOWN)) return;
-// ################## END AI-GENERATED CODE ##################
 
     // X: toggle between lying down and standing.
     if (x_pressed) {
@@ -936,12 +983,10 @@ static void controller_data(uni_hid_device_t *d,
         return;
     }
 
-    // ################## BEGIN AI-GENERATED CODE ##################
 
     if (gp->buttons & (BUTTON_X | BUTTON_Y | BUTTON_A | BUTTON_B))
         return;
 
-    // ################## END AI-GENERATED CODE ##################
 
     if (requested == stick_motion)
         return;
@@ -957,6 +1002,10 @@ static void controller_data(uni_hid_device_t *d,
         start_motion(requested);
     }
 }
+// ################## END AI-GENERATED CODE ##################
+
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void bluetooth_init(int argc, const char **argv) {
     (void)argc;
     (void)argv;
@@ -995,18 +1044,14 @@ static void motion_update(void) {
     next_tick = now + TICK_MS;
     if (motion == HOLD) return;
 
-// ################## BEGIN AI-GENERATED CODE ##################
     if (motion >= SCISSOR && motion <= CRABRAVE && custom_step >= 0) {
         custom_update(now);
         return;
     }
-// ################## END AI-GENERATED CODE ##################
     if ((motion == DANCE || motion == WAVE || motion == SLAP) && dance_step >= 0) {
         bool wave = motion == WAVE;
-// ################## BEGIN AI-GENERATED CODE ##################
         bool slap = motion == SLAP;
         uint frame_ms = slap ? SLAP_FRAME_MS : wave ? WAVE_FRAME_MS : DANCE_FRAME_MS;
-// ################## END AI-GENERATED CODE ##################
 
         // Wait until the next frame is due.
         if ((int32_t)(now - next_frame) < 0)
@@ -1020,10 +1065,8 @@ static void motion_update(void) {
         }
 
         // Alternate between frame 0 and frame 1.
-// ################## BEGIN AI-GENERATED CODE ##################
         apply_frame(slap ? slap_frames[dance_step % 2] :
                     wave ? wave_frames[dance_step % 2] : dance_frames[dance_step % 2]);
-// ################## END AI-GENERATED CODE ##################
 
         dance_step++;
 
@@ -1059,13 +1102,11 @@ static void motion_update(void) {
         if (servos[i].pulse_us != target[i]) settled = false;
     }
 
-// ################## BEGIN AI-GENERATED CODE ##################
     if (motion >= SCISSOR && motion <= CRABRAVE && settled && custom_step == -1) {
         custom_step = 0;
         custom_begin_frame(now);
         return;
     }
-// ################## END AI-GENERATED CODE ##################
     if ((motion == DANCE || motion == WAVE || motion == SLAP) && settled && dance_step == -1) {
         dance_step = 0;
         next_frame = now + (motion == SLAP ? SLAP_FRAME_MS : motion == WAVE ? WAVE_FRAME_MS : DANCE_FRAME_MS);
@@ -1076,6 +1117,8 @@ static void motion_update(void) {
         next_frame = now; // Preparation on the next tick, then source phase order.
     }
 }
+// ################## END AI-GENERATED CODE ##################
+
 
 static void init_servos(void) {
     // One counter tick per microsecond, using the actual system clock.
@@ -1097,6 +1140,10 @@ static void init_servos(void) {
     pwm_set_mask_enabled(configured);
 }
 
+
+
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void help(void) {
     puts("Commands (press Enter):\n"
          "  forward / backward / left / right  continuous Sesame sequence\n"
@@ -1105,11 +1152,9 @@ static void help(void) {
          "  stop        freeze current commanded pose, keep holding torque\n"
          "  stand       move gradually to supplied standing pose\n"
          "  lie         move gradually to legs-out pose\n"
-// ################## BEGIN AI-GENERATED CODE ##################
          "  scissor / dragwalk / snowangel / crabrave / slap  custom motions\n"
          "D-pad Up: scissor. Left: drag walk. Right: snow angel. Down: Crab Rave.\n"
          "LB: slap. Same button again cancels to stand; STOP freezes.\n"
-// ################## END AI-GENERATED CODE ##################
          "  sleep       splay and wait for the leader to come close and slap\n"
          "  follow      wake now and copy the leader (no slap needed)\n"
          "  near -60    signal strength (dBm) that counts as close; -100..-20\n"
@@ -1138,6 +1183,8 @@ static void help(void) {
          "Starts with pulses OFF; enables one joint every 150 ms.\n"
          "Test one supported joint at a time.");
 }
+// ################## END AI-GENERATED CODE ##################
+
 
 static int servo_index(const char *name) {
     for (int i = 0; i < SERVO_COUNT; ++i)
@@ -1151,6 +1198,8 @@ static int servo_index(const char *name) {
 // Longest command: US plus a name and number for all eight servos.
 #define MAX_ARGS (1 + 2 * SERVO_COUNT)
 
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void command(char *line) {
     char *args[MAX_ARGS];
     int count = 0;
@@ -1226,10 +1275,8 @@ static void command(char *line) {
         }
 
         const char *names[] = {
-// ################## BEGIN AI-GENERATED CODE ##################
             "STAND", "LIE", "DANCE", "WAVE", "SPLAY", "SLAP",
             "SCISSOR", "DRAGWALK", "SNOWANGEL", "CRABRAVE", "FORWARD",
-// ################## END AI-GENERATED CODE ##################
             "BACKWARD", "LEFT", "RIGHT"
         };
 
@@ -1322,7 +1369,11 @@ static void command(char *line) {
     for (int p = 0; p < pairs; ++p)
         printf("%s GP%u -> %u us\n", servos[index[p]].name, servos[index[p]].gpio, us[p]);
 }
+// ################## END AI-GENERATED CODE ##################
 
+
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void serial_poll(void) {
     static char line[80];
     static size_t used;
@@ -1356,8 +1407,9 @@ static void serial_poll(void) {
         }
     }
 }
+// ################## END AI-GENERATED CODE ##################
 
-// ################## BEGIN AI-GENERATED CODE ##################
+
 static void update_robot_face(void) {
     if (follow_mode == FOLLOW_ASLEEP || motion == SPLAY) {
         oled_face_set(FACE_SLEEP); // Preserve the sleeping face for actual sleep.
@@ -1395,11 +1447,12 @@ static void update_robot_face(void) {
     }
     oled_face_update();
 }
-// ################## END AI-GENERATED CODE ##################
 
 // Bluetooth callbacks, gait updates, and serial input all run on the same core.
 // No locks or blocking walking loops are needed.
 static btstack_timer_source_t app_timer;
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void app_tick(btstack_timer_source_t *timer) {
     serial_poll();
     motion_update();
@@ -1409,6 +1462,8 @@ static void app_tick(btstack_timer_source_t *timer) {
     btstack_run_loop_set_timer(timer, 5);
     btstack_run_loop_add_timer(timer);
 }
+// ################## END AI-GENERATED CODE ##################
+
 
 int main(void) {
     stdio_init_all();
@@ -1423,9 +1478,7 @@ int main(void) {
     // Start asleep in the splay pose. Joints switch on one every 150 ms.
     read_reset_reason();
     printf("Last reset: %s.\n", reset_reason);
-// ################## BEGIN AI-GENERATED CODE ##################
     // Reset diagnostics stay on USB serial; the OLED always shows its face.
-// ################## END AI-GENERATED CODE ##################
 
     fall_asleep("power-on or reboot");
     uni_platform_set_custom(&xbox_platform);
@@ -1439,3 +1492,4 @@ int main(void) {
     btstack_run_loop_execute();
     return 0;
 }
+

@@ -21,6 +21,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+// ################## BEGIN AI-GENERATED CODE ##################
 #define LINK_VERSION 1u
 
 typedef enum {
@@ -33,21 +34,17 @@ typedef enum {
     LINK_LEFT,
     LINK_RIGHT,
     LINK_SLAP,      // the leader's wake-up gesture
-// ################## BEGIN AI-GENERATED CODE ##################
     LINK_SCISSOR,
     LINK_DRAGWALK,
     LINK_SNOWANGEL,
     LINK_CRABRAVE,
     LINK_SLEEP,     // follower-only sleep request; leader motion is unchanged
-// ################## END AI-GENERATED CODE ##################
     LINK_MOVE_COUNT
 } link_move_t;
 
 static const char *const link_move_names[LINK_MOVE_COUNT] = {
     "hold", "stand", "lie", "dance", "forward", "backward", "left", "right", "slap",
-// ################## BEGIN AI-GENERATED CODE ##################
     "scissor", "dragwalk", "snowangel", "crabrave", "sleep"
-// ################## END AI-GENERATED CODE ##################
 };
 
 typedef struct {
@@ -69,9 +66,13 @@ static inline void link_encode(uint8_t out[LINK_ADV_LEN], const link_packet_t *p
     };
     for (unsigned i = 0; i < LINK_ADV_LEN; ++i) out[i] = adv[i];
 }
+// ################## END AI-GENERATED CODE ##################
+
 
 // Walks the advertising data looking for a Sesame leader payload.
 // Returns false for anything else (phones, headphones, other formats).
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static inline bool link_decode(const uint8_t *data, unsigned len, link_packet_t *out) {
     unsigned i = 0;
     while (i < len) {
@@ -90,5 +91,7 @@ static inline bool link_decode(const uint8_t *data, unsigned len, link_packet_t 
     }
     return false;
 }
+// ################## END AI-GENERATED CODE ##################
+
 
 #endif

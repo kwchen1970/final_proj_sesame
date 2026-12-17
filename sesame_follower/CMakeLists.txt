@@ -12,6 +12,7 @@ if (EXISTS ${picoVscode})
     include(${picoVscode})
 endif()
 # ====================================================================================
+# ################## BEGIN AI-GENERATED CODE ##################
 cmake_minimum_required(VERSION 3.18)
 
 # Xbox Bluetooth control requires a wireless Pico board.
@@ -73,3 +74,4 @@ target_compile_definitions(sesame PRIVATE PICO_STDIO_USB_STDOUT_TIMEOUT_US=0)
 pico_enable_stdio_usb(sesame 1)
 pico_enable_stdio_uart(sesame 0)
 pico_add_extra_outputs(sesame)
+# ################## END AI-GENERATED CODE ##################

@@ -2,12 +2,14 @@
 Run: python3 week3/tests/test_controller.py
 Only the hardware/Bluetooth boundary is stubbed; control and gait code is real.
 """
+# ################## BEGIN AI-GENERATED CODE ##################
 from pathlib import Path
 import os
 import subprocess
 import tempfile
 
 SOURCE = Path(__file__).resolve().parents[1] / "sesame.c"
+
 STUBS = r"""
 #pragma once
 #include <stdbool.h>
@@ -52,10 +54,10 @@ enum { CONTROLLER_TYPE_XBoxOneController=32, CONTROLLER_TYPE_PS5Controller=45, U
 typedef enum { UNI_ERROR_SUCCESS, UNI_ERROR_INVALID_CONTROLLER } uni_error_t;
 typedef enum { UNI_PLATFORM_OOB_GAMEPAD_SYSTEM_BUTTON, UNI_PLATFORM_OOB_BLUETOOTH_ENABLED } uni_platform_oob_event_t;
 typedef struct { int controller_type; bool virtual_device; } uni_hid_device_t;
-// ################## BEGIN AI-GENERATED CODE ##################
+
 enum { DPAD_UP=1, DPAD_DOWN=2, DPAD_RIGHT=4, DPAD_LEFT=8 };
 typedef struct { int32_t axis_x, axis_y; uint16_t buttons; uint8_t dpad; } uni_gamepad_t;
-// ################## END AI-GENERATED CODE ##################
+
 
 typedef struct { int klass; uni_gamepad_t gamepad; } uni_controller_t;
 struct uni_platform {
@@ -89,6 +91,7 @@ static void gap_advertisements_set_params(uint16_t mn, uint16_t mx, uint8_t type
 static void gap_advertisements_set_data(uint8_t len, uint8_t *data) { adv_len=len; adv_data=data; ++adv_updates; }
 static void gap_advertisements_enable(int e) { advertising = e; }
 """
+
 TEST = r"""
 #include <assert.h>
 #define main sesame_firmware_main
@@ -101,12 +104,12 @@ static void report(int x, int y, unsigned buttons) {
                          .gamepad={.axis_x=x, .axis_y=y, .buttons=buttons}};
  controller_data(&primary, &ctl);
 }
-// ################## BEGIN AI-GENERATED CODE ##################
+
 static void pad(uint8_t bits) {
  uni_controller_t ctl={.klass=UNI_CONTROLLER_CLASS_GAMEPAD,.gamepad={.dpad=bits}};
  controller_data(&primary,&ctl);
 }
-// ################## END AI-GENERATED CODE ##################
+
 static void send(const char *s) { char b[80]; strcpy(b,s); command(b); }
 static void tick(uint32_t t) { fake_ms=t; motion_update(); servo_startup_update(); }
 int main(int argc, char **argv) {
@@ -400,8 +403,7 @@ int main(int argc, char **argv) {
  report(0,0,0);pad(DPAD_DOWN);controller_disconnected(&primary);tick(fake_ms+300);
  assert(motion==HOLD);
  puts("PASS: Crab Rave mirrors, fixed hips, calibrated pulse bounds, interpolation, 8 cycles / 4160 ms, stand, D-pad and interruption");
-// ################## END AI-GENERATED CODE ##################
-// ################## BEGIN AI-GENERATED CODE ##################
+
  assert(controller_ready(&primary)==UNI_ERROR_SUCCESS);
  report(0,0,0);report(0,-500,0);assert(motion==FORWARD);
  report(0,-500,BUTTON_THUMB_R);assert(motion==FORWARD && follower_sleep_requested);
@@ -413,8 +415,7 @@ int main(int argc, char **argv) {
  report(0,0,0);report(0,0,BUTTON_THUMB_R);assert(follower_sleep_requested);
  report(0,0,BUTTON_B);assert(motion==HOLD && follower_sleep_requested);
  puts("PASS: right-stick sleep latch, leader keeps moving, repeated press and slap-to-wake");
-// ################## END AI-GENERATED CODE ##################
-// ################## BEGIN AI-GENERATED CODE ##################
+
  struct {motion_t move;face_t face;} face_cases[]={
   {SCISSOR,FACE_SATISFIED},{CRABRAVE,FACE_SATISFIED},
   {SNOWANGEL,FACE_DROOLING},{DRAGWALK,FACE_DROOLING},
@@ -423,13 +424,14 @@ int main(int argc, char **argv) {
   start_motion(face_cases[f].move);update_robot_face();assert(displayed_face==face_cases[f].face);
  }
  puts("PASS: satisfied/drooling/sad pose mappings and separate actual sleep expression");
-// ################## END AI-GENERATED CODE ##################
+
  puts("PASS: all custom endpoints, flat-leg invariants, interpolation, five cycles, D-pad, stop/off/disconnect and link compatibility");
-// ################## END AI-GENERATED CODE ##################
+
  puts("PASS: LB slap, move broadcast to follower");
  puts("PASS: staggered activation and cancellation, joystick mapping, neutral arming, gait phases, steering, center-to-stand, Square toggle, Triangle dance, R1 dab, wake-and-walk, stop, disconnect, serial override and pairing");
 }
 """
+
 with tempfile.TemporaryDirectory(prefix="sesame-controller-tests-") as directory:
     root = Path(directory)
     (root / "oled_face.h").write_text((SOURCE.parent / "oled_face.h").read_text())
@@ -446,3 +448,4 @@ with tempfile.TemporaryDirectory(prefix="sesame-controller-tests-") as directory
                     str(root / "test.c"), "-o", str(root / "test")], check=True)
     for controller_type in (45, 32):
         subprocess.run([str(root / "test"), str(controller_type)], check=True)
+# ################## END AI-GENERATED CODE ##################

@@ -1,6 +1,10 @@
+# ################## BEGIN AI-GENERATED CODE ##################
 from pathlib import Path
+
 import os,subprocess,tempfile
+
 source=Path(__file__).resolve().parents[1] / 'oled_face.c'
+
 with tempfile.TemporaryDirectory() as d:
  p=Path(d);(p/'pico').mkdir();(p/'hardware').mkdir()
  (p/'pico/stdlib.h').write_text('''#pragma once
@@ -81,3 +85,4 @@ int main(void){
  (p/'test.c').write_text(test)
  subprocess.run([os.environ.get('CC','cc'),'-std=c11','-Wall','-Wextra','-Werror','-I',str(p),str(p/'test.c'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)
+# ################## END AI-GENERATED CODE ##################

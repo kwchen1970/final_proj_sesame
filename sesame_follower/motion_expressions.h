@@ -1,14 +1,16 @@
-// ################## BEGIN AI-GENERATED CODE ##################
 #ifndef MOTION_EXPRESSIONS_H
 #define MOTION_EXPRESSIONS_H
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
 #include "oled_face.h"
+
+// ################## BEGIN AI-GENERATED CODE ##################
 // Procedural 128x64 expressions; original idle, sleep and dab assets stay intact.
 // This is a staging buffer: the OLED transfer buffer is never changed mid-page.
 static uint8_t expression_pixels[1024];
 static int expression_bob;
+
 static void expression_pixel(int x, int y, bool on) {
     y += expression_bob;
     if (x < 0 || x >= 128 || y < 0 || y >= 64) return;
@@ -16,35 +18,49 @@ static void expression_pixel(int x, int y, bool on) {
     if (on) expression_pixels[x + (y / 8) * 128] |= mask;
     else expression_pixels[x + (y / 8) * 128] &= (uint8_t)~mask;
 }
+// ################## END AI-GENERATED CODE ##################
+
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void expression_line(int x0, int y0, int x1, int y1, bool on) {
     int dx=x1-x0, dy=y1-y0;
     int ax=dx<0?-dx:dx, ay=dy<0?-dy:dy, steps=ax>ay?ax:ay;
     if (!steps) { expression_pixel(x0,y0,on); return; }
     for (int i=0;i<=steps;++i) expression_pixel(x0+dx*i/steps,y0+dy*i/steps,on);
 }
+
 static void expression_ellipse(int cx, int cy, int rx, int ry, bool on) {
     for (int y=-ry;y<=ry;++y) for (int x=-rx;x<=rx;++x)
         if (x*x*ry*ry+y*y*rx*rx<=rx*rx*ry*ry) expression_pixel(cx+x,cy+y,on);
 }
+
 static void expression_stroke(int x0,int y0,int x1,int y1) {
     expression_line(x0,y0,x1,y1,true); expression_line(x0,y0+1,x1,y1+1,true);
 }
+// ################## END AI-GENERATED CODE ##################
+
+
+// ################## BEGIN AI-GENERATED CODE ##################
 static void expression_eye(int x,int y,int height) {
     expression_ellipse(x,y,9,height,true);
     if (height>=7) expression_ellipse(x+3,y-height/3,3,3,false);
 }
+
 static void expression_wink(int x,int y) {
     expression_stroke(x-9,y+3,x,y-1); expression_stroke(x,y-1,x+9,y+3);
 }
+
 static void expression_blush(void) {
     for (int i=0;i<3;++i) {
         expression_stroke(17+i*4,43,15+i*4,47);
         expression_stroke(103+i*4,43,101+i*4,47);
     }
 }
+
 static void expression_spark(int x,int y) {
     expression_line(x-3,y,x+3,y,true); expression_line(x,y-3,x,y+3,true);
 }
+
 static const uint8_t *motion_expression(face_t face, uint8_t frame) {
     memset(expression_pixels,0,sizeof(expression_pixels));
     expression_bob = frame%2 ? -1 : 0;
@@ -95,5 +111,6 @@ static const uint8_t *motion_expression(face_t face, uint8_t frame) {
     }
     return expression_pixels;
 }
-#endif
 // ################## END AI-GENERATED CODE ##################
+
+#endif

@@ -2,12 +2,15 @@
 Run: python3 week3/tests/test_controller.py
 Only the hardware/Bluetooth boundary is stubbed; control and gait code is real.
 """
+# ################## BEGIN AI-GENERATED CODE ##################
 from pathlib import Path
 import os
 import subprocess
-import tempfile
 
+import tempfile
 SOURCE = Path(__file__).resolve().parents[1] / "sesame.c"
+# ################## END AI-GENERATED CODE ##################
+# ################## BEGIN AI-GENERATED CODE ##################
 STUBS = r"""
 #pragma once
 #include <stdbool.h>
@@ -22,14 +25,14 @@ static face_t displayed_face;
 void oled_face_init(void) {}
 void oled_face_set(face_t f) { displayed_face=f; }
 void oled_face_update(void) {}
-// ################## BEGIN AI-GENERATED CODE ##################
+
 static unsigned overlay_calls;
-// ################## END AI-GENERATED CODE ##################
+
 static char shown_text[3][16];
 void oled_face_message(const char *a, const char *b, const char *c, uint32_t ms) {
-// ################## BEGIN AI-GENERATED CODE ##################
+
  ++overlay_calls;
-// ################## END AI-GENERATED CODE ##################
+
  (void)ms; const char *l[3]={a,b,c};
  for(int i=0;i<3;++i){ shown_text[i][0]=0; if(l[i]) strncpy(shown_text[i],l[i],15); }
 }
@@ -100,6 +103,7 @@ static const uint8_t *gap_event_advertising_report_get_data(const uint8_t *p) { 
 static uint8_t gap_event_advertising_report_get_data_length(const uint8_t *p) { (void)p; return fake_adv_len; }
 static uint8_t gap_event_advertising_report_get_rssi(const uint8_t *p) { (void)p; return fake_rssi; }
 """
+
 TEST = r"""
 #include <assert.h>
 #define main sesame_firmware_main
@@ -540,6 +544,8 @@ int main(void) {
  puts("PASS: staggered activation and cancellation, joystick mapping, neutral arming, gait phases, steering, center-to-stand, X toggle, A wave, B splay, wake-and-walk, stop, disconnect, serial override and pairing");
 }
 """
+# ################## END AI-GENERATED CODE ##################
+# ################## BEGIN AI-GENERATED CODE ##################
 with tempfile.TemporaryDirectory(prefix="sesame-controller-tests-") as directory:
     root = Path(directory)
     (root / "oled_face.h").write_text((SOURCE.parent / "oled_face.h").read_text())
@@ -555,3 +561,4 @@ with tempfile.TemporaryDirectory(prefix="sesame-controller-tests-") as directory
     subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(root),
                     str(root / "test.c"), "-o", str(root / "test")], check=True)
     subprocess.run([str(root / "test")], check=True)
+# ################## END AI-GENERATED CODE ##################
